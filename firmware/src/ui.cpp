@@ -50,7 +50,7 @@ enum HitId : uint8_t {
   H_NONE = 0, H_AIRCRAFT, H_PIN, H_KEY0,  // H_KEY0..H_KEY0+PG_COUNT-1 = páginas
   H_SEL_VTOL = H_KEY0 + PG_COUNT, H_SEL_QUAD, H_SEL_AUTO, H_SEL_ENTER,
   H_MAN0, H_MAN1, H_AJ_AIRCRAFT, H_AJ_PIN, H_AJ_CELLS, H_AJ_WIFI,
-  H_MAP_ZIN, H_MAP_ZOUT, H_MAP_LAYER
+  H_MAP_ZIN, H_MAP_ZOUT, H_MAP_LAYER, H_METEO_HOP
 };
 struct Hit { int16_t x, y, w, h; uint8_t id, region; };
 static Hit hits[48];
@@ -870,7 +870,9 @@ static void drawAJUST(int16_t x, int16_t y, int16_t w, int16_t h) {
 
 
 // ------------------------------------------------------------------ tráfico ADS-B
-static bool trafficFresh() { return TR.tFetch && millis() - TR.tFetch < 60000UL; }
+// Con saltos a la zona WiFi cada 5 min, el tráfico se da por bueno hasta 10 min (se muestra la edad)
+static bool trafficFresh() { return TR.tFetch && millis() - TR.tFetch < 10 * 60000UL; }
+static uint32_t trafficAgeMin() { return (millis() - TR.tFetch) / 60000UL; }
 // Punto de referencia: el dron con GPS, si no la casa, si no Osuna
 static void refPoint(double &lat, double &lon) {
   if (T.fixType >= 3 && fresh(T.tPos) && !(T.lat == 0 && T.lon == 0)) { lat = T.lat * 1e-7; lon = T.lon * 1e-7; }
@@ -1050,7 +1052,8 @@ static void drawMAP(int16_t x, int16_t y, int16_t w, int16_t h) {
     mapLabel(x + 10, ly, b, &B612R11, C_CYAN);
     ly += 22;
   }
-  if (trafficFresh()) snprintf(b, sizeof(b), "ADS-B: %d aviones", TR.n);
+  if (trafficFresh() && trafficAgeMin() == 0) snprintf(b, sizeof(b), "ADS-B: %d aviones", TR.n);
+  else if (trafficFresh()) snprintf(b, sizeof(b), "ADS-B: %d aviones · hace %lu min", TR.n, (unsigned long)trafficAgeMin());
   else snprintf(b, sizeof(b), "ADS-B: %s", TR.tTry ? (TR.error[0] ? TR.error : "buscando...") : "sin internet");
   mapLabel(x + 10, ly, b, &B612R11, trafficFresh() ? C_CYAN : C_GREY);
 
@@ -1075,15 +1078,20 @@ static void drawMETEO(int16_t x, int16_t y, int16_t w, int16_t h) {
   if (!W.ok) {
     text(x + 4, y + 24, "SIN DATOS DE METEO", &B612B16, C_AMBER);
     const char *l[] = {
-      "La pantalla necesita internet para descargar el tiempo.",
-      "1. Activa la zona WiFi del móvil (en iPhone, con",
-      "   «Maximizar compatibilidad» encendido).",
-      "2. Pon esa red como «Home WiFi» del Backpack de la TX15.",
-      "3. En la pantalla: AJUST › Red WiFi › elige la del móvil.",
-      "Así llegan a la vez la telemetría y el tiempo."};
+      "La pantalla descarga el tiempo y el tráfico ADS-B",
+      "saltando unos segundos a la zona WiFi del móvil",
+      "(solo con el dron desarmado, cada 5 minutos).",
+      "1. Activa la zona WiFi del móvil (iPhone: abre",
+      "   Ajustes › Punto de acceso personal).",
+      "2. AJUST › Red WiFi › CAMBIAR › rellena «Zona WiFi del móvil»."};
     for (int i = 0; i < 6; i++) text(x + 4, y + 56 + i * 20, l[i], &B612R11, C_LIGHT);
-    snprintf(b, sizeof(b), "Último intento: %s", W.tTry ? (W.error[0] ? W.error : "en curso") : "todavía no");
+    snprintf(b, sizeof(b), "Último intento: %s", S.hsSsid[0] ? (U.hopResult[0] ? U.hopResult : "todavía no") : "sin zona WiFi configurada");
     text(x + 4, y + h - 12, b, &B612R11, C_GREY);
+    if (S.hsSsid[0]) {
+      box(x + w - 150, y + h - 52, 146, 40, C_KEY, C_CYAN, 5);
+      text(x + w - 77, y + h - 26, "ACTUALIZAR", &B612B13, C_CYAN, AL_CENTER);
+      addHit(x + w - 150, y + h - 52, 146, 40, H_METEO_HOP);
+    }
     return;
   }
   // Rosa del viento: la flecha apunta hacia donde sopla
@@ -1129,7 +1137,8 @@ static void drawMETEO(int16_t x, int16_t y, int16_t w, int16_t h) {
   uint32_t ago = (millis() - W.tFetch) / 60000;
   snprintf(b, sizeof(b), ago ? "hace %lu min" : "ahora", (unsigned long)ago);
   card(cx + cw2 + 6, y + 2 * (chh + 6), cw2, chh, "ACTUALIZADO", b, ago > 30 ? C_AMBER : C_WHITE,
-       W.atDrone ? "en el dron" : (T.hasHome ? "en casa" : "en Osuna"));
+       S.hsSsid[0] ? "toca para actualizar" : (W.atDrone ? "en el dron" : (T.hasHome ? "en casa" : "en Osuna")));
+  if (S.hsSsid[0]) addHit(cx + cw2 + 6, y + 2 * (chh + 6), cw2, chh, H_METEO_HOP);
 
   // Veredicto orientativo
   const float g = max(W.gust, W.gustMax3h);
@@ -1179,7 +1188,8 @@ static void drawMemo() {
   char b[80];
   float tkm = 0;
   int ti = -1;
-  if (!U.wifiConnected) { msg = "SIN WIFI · AJUST › Red WiFi para conectar"; col = C_RED; }
+  if (U.hopping) { msg = "DESCARGANDO METEO Y TRÁFICO (zona WiFi del móvil)..."; col = C_CYAN; }
+  else if (!U.wifiConnected) { msg = "SIN WIFI · AJUST › Red WiFi para conectar"; col = C_RED; }
   else if (!linkAlive()) {
     if (fresh(T.tUdp)) snprintf(b, sizeof(b), "Llegan datos UDP pero no son MAVLink ni CRSF");
     else snprintf(b, sizeof(b), "SIN TELEMETRÍA · WiFi: %s · ¿es la red del Backpack?", U.ssid);
@@ -1190,7 +1200,7 @@ static void drawMemo() {
     msg = b;
     col = T.textSeverity <= 3 ? C_RED : (T.textSeverity == 4 ? C_AMBER : C_LIGHT);
   } else if (battPct() >= 0 && battPct() < 25) { msg = "BATERÍA BAJA"; col = C_AMBER; }
-  else if ((ti = nearestLowTraffic(tkm)) >= 0 && tkm < 5.0f) {
+  else if (trafficAgeMin() < 3 && (ti = nearestLowTraffic(tkm)) >= 0 && tkm < 5.0f) {
     snprintf(b, sizeof(b), "TRÁFICO: %s a %.1f km · %d m", TR.p[ti].name, tkm, (int)TR.p[ti].altM);
     msg = b; col = (tkm < 2.0f && TR.p[ti].altM < 800) ? C_RED : C_AMBER;
   }
@@ -1283,8 +1293,8 @@ static void drawWifi() {
   text(40, 186, "AIRLAB-Pantalla", &B612B26, C_CYAN);
   text(40, 230, "2. Se abre una página (si no, entra en 192.168.4.1).", &B612R13, C_LIGHT);
   text(40, 260, "3. Elige la red del Backpack (ExpressLRS TX Backpack...),", &B612R13, C_LIGHT);
-  text(40, 284, "   clave expresslrs, o el punto de acceso de tu móvil.", &B612R13, C_LIGHT);
-  text(40, 320, "4. La pantalla se conecta y escucha la telemetría (UDP 14550).", &B612R13, C_LIGHT);
+  text(40, 284, "   clave expresslrs. Opcional, abajo: zona WiFi del móvil.", &B612R13, C_LIGHT);
+  text(40, 320, "4. Guardar. Con la zona WiFi, descarga meteo y ADS-B en tierra.", &B612R13, C_LIGHT);
   text(40, 380, "En la TX15: ExpressLRS › Backpack › Telemetry › WiFi", &B612B13, C_AMBER);
   text(40, 440, "Para borrar las redes guardadas: mantén el dedo en la pantalla al encenderla.", &B612R11, C_GREY);
 }
@@ -1356,6 +1366,7 @@ UiAction uiTap(int16_t x, int16_t y) {
     case H_MAP_ZIN: if (S.mapZoom < mapZoomMaxUi()) S.mapZoom++; return ACT_SAVE_SETTINGS;
     case H_MAP_ZOUT: if (S.mapZoom > mapZoomMinUi()) S.mapZoom--; return ACT_SAVE_SETTINGS;
     case H_MAP_LAYER: S.mapLayer = S.mapLayer ? 0 : 1; return ACT_SAVE_SETTINGS;
+    case H_METEO_HOP: return ACT_HOP_NOW;
     default: return ACT_NONE;
   }
 }

@@ -12,6 +12,9 @@
 #include "weather.h"
 
 static WiFiManager wm;
+// Campos extra en la página de configuración: zona WiFi del móvil para meteo y ADS-B
+static WiFiManagerParameter pHsSsid("hs_ssid", "Zona WiFi del móvil para meteo y ADS-B (opcional)", "", 32);
+static WiFiManagerParameter pHsPass("hs_pass", "Contraseña de esa zona WiFi (vacío = no cambiar)", "", 64, "type='password'");
 static Preferences prefs;
 static bool wasArmed = false;
 static uint32_t tPfd = 0, tSd = 0, tSlow = 0, tTouch = 0, tWifiCheck = 0;
@@ -25,6 +28,8 @@ static void loadSettings() {
   S.cells = prefs.getUChar("cells2", 0);   // clave nueva: por defecto automático
   S.mapZoom = prefs.getUChar("mz", 15);
   S.mapLayer = prefs.getUChar("ml", 0);
+  prefs.getString("hs_ssid", S.hsSsid, sizeof(S.hsSsid));
+  prefs.getString("hs_pass", S.hsPass, sizeof(S.hsPass));
   FL.totalSec = prefs.getULong("tot", 0);
   FL.last[0] = prefs.getULong("f0", 0);
   FL.last[1] = prefs.getULong("f1", 0);
@@ -39,6 +44,8 @@ static void saveSettings() {
   prefs.putUChar("cells2", S.cells);
   prefs.putUChar("mz", S.mapZoom);
   prefs.putUChar("ml", S.mapLayer);
+  prefs.putString("hs_ssid", S.hsSsid);
+  prefs.putString("hs_pass", S.hsPass);
   prefs.end();
 }
 
@@ -54,6 +61,50 @@ static void saveFlight(uint32_t sec) {
   prefs.putULong("f1", FL.last[1]);
   prefs.putULong("f2", FL.last[2]);
   prefs.end();
+}
+
+static void saveSettings();
+static void onParamsSaved() {
+  const char *s = pHsSsid.getValue(), *p = pHsPass.getValue();
+  strlcpy(S.hsSsid, s ? s : "", sizeof(S.hsSsid));
+  if (p && p[0]) strlcpy(S.hsPass, p, sizeof(S.hsPass));
+  if (!S.hsSsid[0]) S.hsPass[0] = 0;
+  saveSettings();
+  U.lastHop = 0;   // probar en cuanto se pueda
+  Serial.printf("[meteo] zona WiFi del móvil: %s\n", S.hsSsid[0] ? S.hsSsid : "(ninguna)");
+}
+
+// Salto a la zona WiFi del móvil para descargar meteo y ADS-B, y vuelta a la red del Backpack.
+// Solo con el dron desarmado: durante unos segundos no llega telemetría.
+static void hopToHotspot() {
+  if (!S.hsSsid[0] || !U.wifiConnected || U.portalActive) return;
+  if (strcmp(WiFi.SSID().c_str(), S.hsSsid) == 0) { weatherRequestNow(); return; }   // ya estamos en ella
+  String homeSsid = WiFi.SSID(), homePass = WiFi.psk();
+  U.hopping = true;
+  U.lastHop = millis();
+  uiRender(R_BOTTOM);
+  weatherPause(true);
+  Serial.printf("[salto] %s -> %s\n", homeSsid.c_str(), S.hsSsid);
+  WiFi.persistent(false);   // no tocar la red guardada (la del Backpack)
+  WiFi.disconnect(false, false);
+  WiFi.begin(S.hsSsid, S.hsPass);
+  uint32_t t0 = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - t0 < 12000) delay(100);
+  if (WiFi.status() == WL_CONNECTED) {
+    bool ok = downloadNow();
+    strlcpy(U.hopResult, ok ? "bien" : "sin internet en la zona WiFi", sizeof(U.hopResult));
+  } else {
+    strlcpy(U.hopResult, "no se encontró la zona WiFi", sizeof(U.hopResult));
+  }
+  WiFi.disconnect(false, false);
+  WiFi.begin(homeSsid.c_str(), homePass.c_str());
+  t0 = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - t0 < 12000) delay(100);
+  WiFi.persistent(true);
+  weatherPause(false);
+  U.hopping = false;
+  U.wifiConnected = false;   // el bucle vuelve a llamar a onWifiUp()
+  Serial.printf("[salto] vuelta a %s: %s\n", homeSsid.c_str(), U.hopResult);
 }
 
 static void onWifiUp() {
@@ -105,6 +156,10 @@ void setup() {
   wm.setConfigPortalBlocking(false);
   wm.setConnectTimeout(15);
   wm.setTitle("AIRLAB Cockpit");
+  pHsSsid.setValue(S.hsSsid, 32);
+  wm.addParameter(&pHsSsid);
+  wm.addParameter(&pHsPass);
+  wm.setSaveParamsCallback(onParamsSaved);
   U.screen = SC_WIFI;
   uiRender(R_FULL);
   if (wm.autoConnect("AIRLAB-Pantalla")) {
@@ -150,6 +205,13 @@ void loop() {
     T.armed = false;
   }
 
+  // Meteo y ADS-B: salto automático cada 5 min con el dron desarmado (nunca en vuelo)
+  if (S.hsSsid[0] && !T.armed && !U.armedSince && U.screen == SC_CABINA && U.wifiConnected && now > 20000 &&
+      (!U.lastHop || now - U.lastHop > 5 * 60000UL)) {
+    hopToHotspot();
+    needFull = true;
+  }
+
   // Táctil: una acción por toque
   if (now - tTouch > 30) {
     tTouch = now;
@@ -159,6 +221,7 @@ void loop() {
       UiAction a = uiTap(x, y);
       if (a == ACT_SAVE_SETTINGS) saveSettings();
       if (a == ACT_START_PORTAL) startPortal();
+      if (a == ACT_HOP_NOW && !T.armed) hopToHotspot();
       needFull = true;   // repintar todo ya
     }
     touchDown = down;

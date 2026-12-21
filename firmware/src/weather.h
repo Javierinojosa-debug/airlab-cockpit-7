@@ -21,5 +21,7 @@ extern Weather W;
 
 void weatherBegin();                 // arranca la tarea que descarga cada 10 minutos
 void weatherRequestNow();            // pide una descarga en cuanto se pueda
+void weatherPause(bool p);           // detiene la tarea mientras la pantalla cambia de red
+bool downloadNow();                  // descarga meteo y ADS-B ya (bloquea); true si algo fue bien
 bool weatherParse(const char *json, size_t len);   // rellena W (separado para probarlo en el PC)
 const char *weatherText(int code);   // descripción en español del código WMO

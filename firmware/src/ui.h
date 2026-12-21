@@ -3,7 +3,7 @@
 #include <Arduino.h>
 #include "telemetry.h"
 
-#define FW_VERSION "0.5.1"
+#define FW_VERSION "0.6.0"
 
 enum Page : uint8_t { PG_ND = 0, PG_MAP, PG_METEO, PG_ENG, PG_ELEC, PG_NAV, PG_LINK, PG_MANT, PG_AJUST, PG_COUNT };
 enum Screen : uint8_t { SC_CABINA = 0, SC_SELECT, SC_WIFI };
@@ -14,6 +14,8 @@ struct Settings {
   uint8_t cells = 0;        // celdas de la batería (0 = automático por tensión)
   uint8_t mapZoom = 15;     // zoom del mapa
   uint8_t mapLayer = 0;     // 0 = ortofoto PNOA, 1 = topográfico MTN
+  char hsSsid[33] = "";     // zona WiFi del móvil para descargar meteo y ADS-B
+  char hsPass[65] = "";
 };
 
 struct FlightLog {
@@ -31,6 +33,9 @@ struct UiState {
   char ssid[33] = "";
   char ip[16] = "";
   bool portalActive = false;
+  bool hopping = false;               // saltando a la zona WiFi del móvil para descargar
+  uint32_t lastHop = 0;               // millis() del último salto
+  char hopResult[40] = "";            // resultado del último salto
 };
 
 extern Settings S;
@@ -38,7 +43,7 @@ extern FlightLog FL;
 extern UiState U;
 
 // Acciones que el bucle principal debe atender tras un toque
-enum UiAction : uint8_t { ACT_NONE = 0, ACT_SAVE_SETTINGS, ACT_START_PORTAL };
+enum UiAction : uint8_t { ACT_NONE = 0, ACT_SAVE_SETTINGS, ACT_START_PORTAL, ACT_HOP_NOW };
 
 VehicleKind activeKind();
 // Zonas de la pantalla que se redibujan por separado

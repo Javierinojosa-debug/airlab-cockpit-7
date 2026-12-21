@@ -53,6 +53,8 @@ bool weatherParse(const char *json, size_t len) {
 #include <ESPmDNS.h>
 
 static volatile bool requestNow = true;
+static volatile bool paused = false;
+void weatherPause(bool p) { paused = p; }
 void weatherRequestNow() { requestNow = true; }
 
 // Punto de consulta: el dron si tiene GPS; si no, la casa; si no, el centro del mapa (Osuna)
@@ -102,6 +104,7 @@ static void weatherTask(void *) {
   static uint32_t tMdns = 0;
   static bool mdnsStarted = false;
   for (;;) {
+    if (paused) { vTaskDelay(pdMS_TO_TICKS(200)); continue; }
     // Buscar el Backpack por su nombre (elrs_txbp.local) mientras no llegue telemetría
     if (WiFi.status() == WL_CONNECTED && !fresh(T.tUdp, 3000) && millis() - tMdns > 8000) {
       tMdns = millis();
@@ -130,11 +133,22 @@ static void weatherTask(void *) {
   }
 }
 
+bool downloadNow() {
+  const uint32_t w0 = W.tFetch, t0 = TR.tFetch;
+  fetchOnce();
+  float lat, lon;
+  queryPoint(lat, lon);
+  trafficFetch(lat, lon);
+  return W.tFetch != w0 || TR.tFetch != t0;
+}
+
 void weatherBegin() {
   // En el núcleo 0 para que la descarga (HTTPS) no frene el dibujo ni la telemetría
   xTaskCreatePinnedToCore(weatherTask, "meteo", 16384, nullptr, 1, nullptr, 0);
 }
 #else
 void weatherRequestNow() {}
+void weatherPause(bool) {}
+bool downloadNow() { return false; }
 void weatherBegin() {}
 #endif
