@@ -7,6 +7,7 @@ Telem T;
 
 static WiFiUDP udp;
 static bool udpOpen = false;
+IPAddress backpackIp;   // IP del Backpack encontrada por mDNS (la rellena la tarea de meteo)
 static IPAddress lastSender;
 static uint16_t lastSenderPort = 14550;
 static uint32_t tHbOut = 0, tRate = 0, msgsInSecond = 0;
@@ -330,13 +331,32 @@ static void sendHeartbeat() {
   if (lastSender) {
     // Ya sabemos quién manda la telemetría: le respondemos a él (el Backpack escucha en 14555).
     sendTo(lastSender, lastSenderPort, buf, len);
-  } else {
-    // Aún no llega nada: avisamos al Backpack (puerta de enlace de la red) y a toda la red.
-    IPAddress gw = WiFi.gatewayIP();
-    if (gw) sendTo(gw, 14555, buf, len);
-    IPAddress bc = WiFi.broadcastIP();
-    sendTo(bc ? bc : IPAddress(255, 255, 255, 255), 14555, buf, len);
+    return;
   }
+  // Aún no llega nada. En su propia red el Backpack manda a todos, pero conectado a otra red
+  // (p. ej. la zona WiFi del móvil) solo envía al equipo que le haya escrito antes a su 14555
+  // ("GCS IP UNSET" en su web). Nos presentamos por todas las vías posibles:
+  // 1) a la IP del Backpack encontrada por mDNS (elrs_txbp.local)
+  if (backpackIp) sendTo(backpackIp, 14555, buf, len);
+  // 2) a la puerta de enlace (cuando la red es la del propio Backpack, es él)
+  IPAddress gw = WiFi.gatewayIP();
+  if (gw) sendTo(gw, 14555, buf, len);
+  // 3) a cada equipo de la red si es pequeña (la zona WiFi del iPhone es una /28: 14 equipos),
+  //    porque muchos móviles no reenvían los mensajes a todos (broadcast)
+  IPAddress me = WiFi.localIP(), mask = WiFi.subnetMask();
+  uint32_t m = ((uint32_t)mask[0] << 24) | ((uint32_t)mask[1] << 16) | ((uint32_t)mask[2] << 8) | mask[3];
+  uint32_t ip = ((uint32_t)me[0] << 24) | ((uint32_t)me[1] << 16) | ((uint32_t)me[2] << 8) | me[3];
+  uint32_t hosts = ~m;
+  if (m && hosts <= 64) {
+    for (uint32_t h = 1; h < hosts; h++) {
+      uint32_t a = (ip & m) | h;
+      if (a == ip) continue;
+      sendTo(IPAddress(a >> 24, (a >> 16) & 255, (a >> 8) & 255, a & 255), 14555, buf, len);
+    }
+  }
+  // 4) y a toda la red (broadcast)
+  IPAddress bc = WiFi.broadcastIP();
+  sendTo(bc ? bc : IPAddress(255, 255, 255, 255), 14555, buf, len);
 }
 
 void telemetryLoop() {
@@ -374,9 +394,13 @@ void telemetryLoop() {
     T.rateIdx = (T.rateIdx + 1) % 60;
     msgsInSecond = 0;
   }
-  // Latido mínimo cada 2 s, para que el Backpack sepa que la pantalla está escuchando.
-  if (now - tHbOut >= 2000 && T.protocol != PR_CRSF) {
+  // Latido para que el Backpack sepa que la pantalla escucha: cada 2 s mientras no llegue nada;
+  // con telemetría llegando, cada 2 s en MAVLink y cada 10 s en CRSF (solo para no caducar).
+  const bool receiving = fresh(T.tUdp, 3000);
+  const uint32_t hbEvery = !receiving ? 2000 : (T.protocol == PR_CRSF ? 10000 : 2000);
+  if (now - tHbOut >= hbEvery) {
     tHbOut = now;
+    if (!receiving) lastSender = IPAddress();   // si se cortó, volver a buscar al Backpack
     sendHeartbeat();
   }
 }

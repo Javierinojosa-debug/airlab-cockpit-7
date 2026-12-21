@@ -50,6 +50,7 @@ bool weatherParse(const char *json, size_t len) {
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
+#include <ESPmDNS.h>
 
 static volatile bool requestNow = true;
 void weatherRequestNow() { requestNow = true; }
@@ -98,7 +99,20 @@ static void fetchOnce() {
 }
 
 static void weatherTask(void *) {
+  static uint32_t tMdns = 0;
+  static bool mdnsStarted = false;
   for (;;) {
+    // Buscar el Backpack por su nombre (elrs_txbp.local) mientras no llegue telemetría
+    if (WiFi.status() == WL_CONNECTED && !fresh(T.tUdp, 3000) && millis() - tMdns > 8000) {
+      tMdns = millis();
+      if (!mdnsStarted) mdnsStarted = MDNS.begin("airlab-pantalla");
+      static char bpHost[] = "elrs_txbp";
+      IPAddress ip = MDNS.queryHost(bpHost, 1500);
+      if ((uint32_t)ip != 0) {
+        if ((uint32_t)ip != (uint32_t)backpackIp) Serial.printf("[backpack] elrs_txbp.local = %s\n", ip.toString().c_str());
+        backpackIp = ip;
+      }
+    }
     const uint32_t now = millis();
     const uint32_t every = W.ok ? 10 * 60000UL : 60000UL;   // 10 min; si falla, reintenta al minuto
     if (WiFi.status() == WL_CONNECTED && (requestNow || !W.tTry || now - W.tTry > every)) {

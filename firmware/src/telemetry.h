@@ -82,6 +82,8 @@ struct Telem {
 extern Telem T;
 
 void telemetryBegin();          // abre UDP 14550 (llamar cuando haya WiFi)
-void telemetryLoop();           // leer paquetes y enviar latido
+void telemetryLoop();
+#include <IPAddress.h>
+extern IPAddress backpackIp;   // IP del Backpack por mDNS (elrs_txbp.local)           // leer paquetes y enviar latido
 bool linkAlive();               // datos en los últimos 3 s
 inline bool fresh(uint32_t t, uint32_t ms = 3000) { return t && (millis() - t) < ms; }
