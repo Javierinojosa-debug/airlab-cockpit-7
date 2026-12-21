@@ -230,7 +230,7 @@ static void drawTopBar() {
     text(rx, 23, b, &B612R13, T.fixType >= 3 ? C_LIGHT : C_AMBER, AL_RIGHT);
     rx -= textW(b, &B612R13) + 14;
   }
-  if (linkAlive()) snprintf(b, sizeof(b), "MAVLINK %u/s", T.msgsPerSec);
+  if (linkAlive()) snprintf(b, sizeof(b), "%s %u/s", T.protocol == PR_CRSF ? "CRSF" : "MAVLINK", T.msgsPerSec);
   else snprintf(b, sizeof(b), "%s", U.wifiConnected ? "SIN TELEMETRÍA" : "SIN WIFI");
   text(rx, 23, b, &B612R13, linkAlive() ? C_LIGHT : C_RED, AL_RIGHT);
 }
@@ -252,7 +252,7 @@ static void drawPFD(int16_t ox, int16_t oy) {
   else f2 = T.vtolMode ? "VTOL" : "AVIÓN";
   text(X + 60, Y + 20, fresh(T.tHeartbeat) ? T.mode : "---", &B612B13, C_GREEN, AL_CENTER);
   text(X + 180, Y + 20, fresh(T.tHeartbeat) ? f2 : "---", &B612B13, c2, AL_CENTER);
-  text(X + 298, Y + 20, linkAlive() ? "MAVLINK" : "SIN DATOS", &B612B13, linkAlive() ? C_CYAN : C_RED, AL_CENTER);
+  text(X + 298, Y + 20, linkAlive() ? (T.protocol == PR_CRSF ? "CRSF" : "MAVLINK") : "SIN DATOS", &B612B13, linkAlive() ? C_CYAN : C_RED, AL_CENTER);
   gfx->drawFastVLine(X + 120, Y + 4, 20, C_GREY);
   gfx->drawFastVLine(X + 240, Y + 4, 20, C_GREY);
   gfx->drawFastHLine(X, Y + 28, 358, C_GREY);
@@ -684,11 +684,21 @@ static void drawLINK(int16_t x, int16_t y, int16_t w, int16_t h) {
   char b[4][16];
   int16_t cw = (w - 18) / 4;
   bool rr = fresh(T.tRadio, 5000);
-  snprintf(b[0], 16, "%d %%", T.rssi * 100 / 254);
-  snprintf(b[1], 16, "%d %%", T.remrssi * 100 / 254);
-  snprintf(b[2], 16, "%u", T.noise);
-  snprintf(b[3], 16, "%u", T.rxErrors);
-  const char *lab[] = {"RSSI", "RSSI REMOTO", "RUIDO", "ERRORES"};
+  const bool cr = T.protocol == PR_CRSF;
+  const char *labM[] = {"RSSI", "RSSI REMOTO", "RUIDO", "ERRORES"};
+  const char *labC[] = {"LQ SUBIDA", "LQ BAJADA", "RSSI", "SNR"};
+  const char **lab = cr ? labC : labM;
+  if (cr) {
+    snprintf(b[0], 16, "%u %%", T.lqUp);
+    snprintf(b[1], 16, "%u %%", T.lqDown);
+    snprintf(b[2], 16, "-%u dBm", T.rssiDbm);
+    snprintf(b[3], 16, "%d dB", T.snrUp);
+  } else {
+    snprintf(b[0], 16, "%d %%", T.rssi * 100 / 254);
+    snprintf(b[1], 16, "%d %%", T.remrssi * 100 / 254);
+    snprintf(b[2], 16, "%u", T.noise);
+    snprintf(b[3], 16, "%u", T.rxErrors);
+  }
   for (int i = 0; i < 4; i++) {
     int16_t cx = x + i * (cw + 6);
     box(cx, y, cw, 50, C_PANEL, C_PANEL, 6);
@@ -697,7 +707,7 @@ static void drawLINK(int16_t x, int16_t y, int16_t w, int16_t h) {
   }
   int16_t gy = y + 58, gh = h - 58 - 58;
   box(x, gy, w, gh, C_PANEL, C_PANEL, 6);
-  text(x + 8, gy + 16, "MENSAJES MAVLINK POR SEGUNDO · 60 s", &B612B11, C_CYAN);
+  text(x + 8, gy + 16, cr ? "TRAMAS CRSF POR SEGUNDO · 60 s" : "MENSAJES MAVLINK POR SEGUNDO · 60 s", &B612B11, C_CYAN);
   uint16_t mx = 10;
   for (int i = 0; i < 60; i++) mx = max(mx, T.rateHistory[i]);
   int16_t px0 = x + 8, py0 = gy + gh - 10, pw = w - 16, ph = gh - 36;
@@ -713,7 +723,7 @@ static void drawLINK(int16_t x, int16_t y, int16_t w, int16_t h) {
   char s[40];
   snprintf(s, sizeof(s), "%s · UDP 14550", T.sourceIp[0] ? T.sourceIp : "esperando");
   kv(x + 8, ky + 18, w - 16, "Origen", s, linkAlive() ? C_GREEN : C_AMBER);
-  snprintf(s, sizeof(s), "%u/s · %lu MAVLink · %lu paquetes UDP", T.msgsPerSec, (unsigned long)T.msgsTotal, (unsigned long)T.udpPackets);
+  snprintf(s, sizeof(s), "%u/s · %lu %s · %lu paquetes UDP", T.msgsPerSec, (unsigned long)T.msgsTotal, cr ? "CRSF" : "MAVLink", (unsigned long)T.udpPackets);
   kv(x + 8, ky + 38, w - 16, "Recibido", s);
 }
 
@@ -828,7 +838,7 @@ static void drawMemo() {
   char b[80];
   if (!U.wifiConnected) { msg = "SIN WIFI · AJUST › Red WiFi para conectar"; col = C_RED; }
   else if (!linkAlive()) {
-    if (fresh(T.tUdp)) snprintf(b, sizeof(b), "Llegan datos UDP pero no son MAVLink · ¿Link Mode = MAVLink?");
+    if (fresh(T.tUdp)) snprintf(b, sizeof(b), "Llegan datos UDP pero no son MAVLink ni CRSF");
     else snprintf(b, sizeof(b), "SIN TELEMETRÍA · WiFi: %s · ¿es la red del Backpack?", U.ssid);
     msg = b; col = C_RED;
   }
@@ -899,7 +909,7 @@ static void drawSelect() {
     addHit(x, y, w, h, c == 0 ? H_SEL_VTOL : H_SEL_QUAD);
   }
   // pie
-  const char *det = T.detected == VK_QUAD ? "cuadricóptero" : T.detected == VK_VTOL ? "VTOL / avión" : "nada todavía";
+  const char *det = T.protocol == PR_CRSF ? "dron con Betaflight (CRSF)" : T.detected == VK_QUAD ? "cuadricóptero" : T.detected == VK_VTOL ? "VTOL / avión" : "nada todavía";
   char b[64]; snprintf(b, sizeof(b), "Detectada por MAVLink: %s", det);
   box(16, 386, 330, 34, rgb(0x0f, 0x2a, 0x1a), rgb(0x0f, 0x2a, 0x1a), 6);
   text(28, 408, b, &B612R11, C_GREEN);

@@ -6,7 +6,7 @@ PFD fijo a la izquierda y, a la derecha, las páginas ND, ENG, ELEC, NAV, LINK, 
 Sirve para el Stallion VTOL (3 motores) y para un dron de 4 motores: lo detecta por el latido
 MAVLink y también se puede elegir a mano.
 
-Versión 0.1.0 · Javier Ruiz-Calderón
+Versión 0.2.0 · Javier Ruiz-Calderón
 
 ## Cargarlo en la pantalla (VS Code + PlatformIO)
 
@@ -38,6 +38,12 @@ Versión 0.1.0 · Javier Ruiz-Calderón
 - **PFD** (amarilla): fija o suelta el horizonte. Suelto, la página ocupa toda la pantalla.
 - **ND · ENG · ELEC · NAV · LINK · MANT · AJUST**: cambian la pantalla de la derecha.
 - **Nombre de la aeronave** (arriba): abre la selección de aeronave.
+
+## Betaflight (CRSF)
+
+Con un dron con Betaflight deja el **Link Mode en Normal** (nunca en MAVLink: Betaflight no recibe
+los mandos por MAVLink). El Backpack reenvía la telemetría CRSF por WiFi al mismo puerto 14550 y la
+pantalla la lee: modo, armado, actitud, batería, GPS, altura, variómetro y calidad del enlace.
 
 ## Qué mensajes MAVLink usa
 

@@ -3,6 +3,7 @@
 #include <Arduino.h>
 
 enum VehicleKind : uint8_t { VK_UNKNOWN = 0, VK_VTOL = 1, VK_QUAD = 2 };
+enum Protocol : uint8_t { PR_NONE = 0, PR_MAVLINK = 1, PR_CRSF = 2 };   // MAVLink (ArduPilot) o CRSF (Betaflight)
 
 struct Telem {
   // Latido
@@ -63,6 +64,10 @@ struct Telem {
   char text[51] = "";
   // Estadísticas
   uint32_t tLastRx = 0;
+  Protocol protocol = PR_NONE;
+  uint8_t lqUp = 0, lqDown = 0;            // CRSF: calidad de enlace %
+  int8_t snrUp = 0;
+  uint8_t rssiDbm = 0;                     // CRSF: RSSI de subida (-dBm)
   uint32_t udpPackets = 0, udpBytes = 0;   // todo lo que llega al 14550, sea MAVLink o no
   uint32_t tUdp = 0;
   uint32_t msgsTotal = 0;

@@ -67,7 +67,7 @@ footer{padding-top:24px;border-top:1px solid var(--line);color:var(--dim);font-s
     <span class="kicker">AIRLAB · COCKPIT &amp; MAINTENANCE</span>
     <h1>Instalar la cabina en la pantalla de 7"</h1>
     <p class="muted" style="font-size:18px">La pantalla se conecta por WiFi a tu emisora y muestra en directo la telemetría MAVLink del avión o del dron: PFD fijo, navegación, motores, eléctrico, sensores, enlace y mantenimiento. Sin ordenador y sin cables al avión.</p>
-    <div class="chips"><span>800×480 horizontal</span><span>ELRS + MAVLink</span><span>UDP 14550</span><span>ArduPlane · ArduCopter</span><span id="ver">versión —</span></div>
+    <div class="chips"><span>800×480 horizontal</span><span>ELRS + MAVLink</span><span>UDP 14550</span><span>ArduPilot · Betaflight</span><span id="ver">versión —</span></div>
   </div>
   <div class="shot"><img src="img/vtol_nd.png" alt="Pantalla de vuelo: PFD a la izquierda y navegación a la derecha" width="800" height="480"></div>
 </header>
@@ -110,14 +110,14 @@ footer{padding-top:24px;border-top:1px solid var(--line);color:var(--dim);font-s
     <h2>3 · Conectar con la TX15</h2>
     <p class="muted">Al encenderla por primera vez, la pantalla crea su propia red WiFi.</p>
     <ol>
-      <li>En la TX15: <b>SYS › Tools › ExpressLRS</b>. Espera a la <b>C</b>, deja <b>Link Mode</b> en <b>MAVLink</b> y pon <b>Backpack › Telemetry › WiFi</b>.</li>
+      <li>En la TX15: <b>SYS › Tools › ExpressLRS</b>. Espera a la <b>C</b> y pon <b>Backpack › Telemetry › WiFi</b>. <b>Link Mode</b>: <b>MAVLink</b> con ArduPilot; <b>Normal</b> con Betaflight (nunca MAVLink en un dron con Betaflight: perderías los mandos).</li>
       <li>Con el móvil, únete a la red <b style="color:var(--cyan)">AIRLAB-Pantalla</b> (si no se abre sola, entra en <code>192.168.4.1</code>).</li>
       <li>Elige la red <b>ExpressLRS TX Backpack…</b> con la clave <code>expresslrs</code>, o el punto de acceso de tu móvil si el Backpack está en modo Home WiFi.</li>
-      <li>La pantalla escucha la telemetría en UDP 14550 y pasa a la cabina cuando llega el avión.</li>
+      <li>La pantalla escucha en UDP 14550 y entiende MAVLink (ArduPilot) y CRSF (Betaflight): pasa a la cabina cuando llegan datos.</li>
     </ol>
   </div>
   <div class="flow">
-    <div>AVIÓN · controladora ArduPilot</div><span>↓ ELRS + MAVLink</span>
+    <div>AVIÓN O DRON · ArduPilot o Betaflight</div><span>↓ ELRS (MAVLink o CRSF)</span>
     <div>RADIO · RadioMaster TX15</div><span>↓ WiFi del Backpack · UDP 14550</span>
     <div class="me">PANTALLA 7" · AIRLAB Cockpit</div>
   </div>
