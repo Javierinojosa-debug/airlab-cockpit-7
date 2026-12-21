@@ -180,16 +180,27 @@ void telemetryBegin() {
   Serial.printf("[mavlink] escuchando UDP 14550: %s\n", udpOpen ? "sí" : "error");
 }
 
+static void sendTo(const IPAddress &ip, uint16_t port, const uint8_t *buf, uint16_t len) {
+  udp.beginPacket(ip, port);
+  udp.write(buf, len);
+  udp.endPacket();
+}
+
 static void sendHeartbeat() {
   mavlink_message_t msg;
   uint8_t buf[MAVLINK_MAX_PACKET_LEN];
   mavlink_msg_heartbeat_pack(MY_SYSID, MY_COMPID, &msg, MAV_TYPE_GCS, MAV_AUTOPILOT_INVALID, 0, 0, MAV_STATE_ACTIVE);
   uint16_t len = mavlink_msg_to_send_buffer(buf, &msg);
-  // Si ya sabemos quién nos manda datos, le respondemos a él; si no, a toda la red.
-  IPAddress dest = lastSender ? lastSender : IPAddress(255, 255, 255, 255);
-  udp.beginPacket(dest, lastSender ? lastSenderPort : 14550);
-  udp.write(buf, len);
-  udp.endPacket();
+  if (lastSender) {
+    // Ya sabemos quién manda la telemetría: le respondemos a él (el Backpack escucha en 14555).
+    sendTo(lastSender, lastSenderPort, buf, len);
+  } else {
+    // Aún no llega nada: avisamos al Backpack (puerta de enlace de la red) y a toda la red.
+    IPAddress gw = WiFi.gatewayIP();
+    if (gw) sendTo(gw, 14555, buf, len);
+    IPAddress bc = WiFi.broadcastIP();
+    sendTo(bc ? bc : IPAddress(255, 255, 255, 255), 14555, buf, len);
+  }
 }
 
 void telemetryLoop() {
@@ -203,6 +214,9 @@ void telemetryLoop() {
     lastSender = udp.remoteIP();
     lastSenderPort = udp.remotePort();
     int n = udp.read(buf, sizeof(buf));
+    T.udpPackets++;
+    if (n > 0) T.udpBytes += n;
+    T.tUdp = millis();
     for (int i = 0; i < n; i++) {
       if (mavlink_parse_char(MAVLINK_COMM_0, buf[i], &msg, &status)) {
         T.msgsTotal++;

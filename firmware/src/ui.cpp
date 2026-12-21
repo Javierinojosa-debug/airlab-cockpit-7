@@ -713,8 +713,8 @@ static void drawLINK(int16_t x, int16_t y, int16_t w, int16_t h) {
   char s[40];
   snprintf(s, sizeof(s), "%s · UDP 14550", T.sourceIp[0] ? T.sourceIp : "esperando");
   kv(x + 8, ky + 18, w - 16, "Origen", s, linkAlive() ? C_GREEN : C_AMBER);
-  snprintf(s, sizeof(s), "%u/s · %lu total", T.msgsPerSec, (unsigned long)T.msgsTotal);
-  kv(x + 8, ky + 38, w - 16, "Mensajes", s);
+  snprintf(s, sizeof(s), "%u/s · %lu MAVLink · %lu paquetes UDP", T.msgsPerSec, (unsigned long)T.msgsTotal, (unsigned long)T.udpPackets);
+  kv(x + 8, ky + 38, w - 16, "Recibido", s);
 }
 
 // ------------------------------------------------------------------ MANT
@@ -827,7 +827,11 @@ static void drawMemo() {
   uint16_t col;
   char b[80];
   if (!U.wifiConnected) { msg = "SIN WIFI · AJUST › Red WiFi para conectar"; col = C_RED; }
-  else if (!linkAlive()) { msg = "SIN TELEMETRÍA · TX15: Backpack › Telemetry › WiFi"; col = C_RED; }
+  else if (!linkAlive()) {
+    if (fresh(T.tUdp)) snprintf(b, sizeof(b), "Llegan datos UDP pero no son MAVLink · ¿Link Mode = MAVLink?");
+    else snprintf(b, sizeof(b), "SIN TELEMETRÍA · WiFi: %s · ¿es la red del Backpack?", U.ssid);
+    msg = b; col = C_RED;
+  }
   else if (fresh(T.tText, 15000)) {
     snprintf(b, sizeof(b), "%s", T.text);
     msg = b;

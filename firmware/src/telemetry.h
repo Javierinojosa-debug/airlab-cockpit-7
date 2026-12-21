@@ -63,6 +63,8 @@ struct Telem {
   char text[51] = "";
   // Estadísticas
   uint32_t tLastRx = 0;
+  uint32_t udpPackets = 0, udpBytes = 0;   // todo lo que llega al 14550, sea MAVLink o no
+  uint32_t tUdp = 0;
   uint32_t msgsTotal = 0;
   uint16_t msgsPerSec = 0;
   uint16_t rateHistory[60] = {0};
