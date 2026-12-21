@@ -67,7 +67,8 @@ struct Telem {
   Protocol protocol = PR_NONE;
   uint8_t lqUp = 0, lqDown = 0;            // CRSF: calidad de enlace %
   int8_t snrUp = 0;
-  uint8_t rssiDbm = 0;                     // CRSF: RSSI de subida (-dBm)
+  int16_t rssiDbm = 0;                     // CRSF: RSSI de subida en dBm (negativo)
+  uint32_t crsfCount[6] = {0, 0, 0, 0, 0, 0};   // enlace, batería, actitud, modo, GPS, altura/vario
   uint32_t udpPackets = 0, udpBytes = 0;   // todo lo que llega al 14550, sea MAVLink o no
   uint32_t tUdp = 0;
   uint32_t msgsTotal = 0;

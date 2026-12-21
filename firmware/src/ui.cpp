@@ -691,7 +691,7 @@ static void drawLINK(int16_t x, int16_t y, int16_t w, int16_t h) {
   if (cr) {
     snprintf(b[0], 16, "%u %%", T.lqUp);
     snprintf(b[1], 16, "%u %%", T.lqDown);
-    snprintf(b[2], 16, "-%u dBm", T.rssiDbm);
+    snprintf(b[2], 16, "%d dBm", T.rssiDbm);
     snprintf(b[3], 16, "%d dB", T.snrUp);
   } else {
     snprintf(b[0], 16, "%d %%", T.rssi * 100 / 254);
@@ -711,6 +711,16 @@ static void drawLINK(int16_t x, int16_t y, int16_t w, int16_t h) {
   uint16_t mx = 10;
   for (int i = 0; i < 60; i++) mx = max(mx, T.rateHistory[i]);
   int16_t px0 = x + 8, py0 = gy + gh - 10, pw = w - 16, ph = gh - 36;
+  if (cr) {
+    // Qué tramas CRSF llegan: si solo llega «enlace», el dron no está mandando su telemetría
+    char tl[96];
+    snprintf(tl, sizeof(tl), "Enlace %lu · Batería %lu · Actitud %lu · Modo %lu · GPS %lu · Altura %lu",
+             (unsigned long)T.crsfCount[0], (unsigned long)T.crsfCount[1], (unsigned long)T.crsfCount[2],
+             (unsigned long)T.crsfCount[3], (unsigned long)T.crsfCount[4], (unsigned long)T.crsfCount[5]);
+    text(x + 8, gy + 34, tl, &B612R11, C_LIGHT);
+    if (T.crsfCount[0] > 20 && !T.crsfCount[1] && !T.crsfCount[2] && !T.crsfCount[3])
+      text(x + 8, gy + 52, "Solo llega el enlace: activa la telemetría en Betaflight", &B612R11, C_AMBER);
+  }
   float prevX = 0, prevY = 0;
   for (int i = 0; i < 60; i++) {
     uint16_t v = T.rateHistory[(T.rateIdx + i) % 60];

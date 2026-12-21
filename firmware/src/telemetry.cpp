@@ -195,6 +195,15 @@ static void crsfFrame(uint8_t type, const uint8_t *p, uint8_t n) {
   T.msgsTotal++;
   msgsInSecond++;
   switch (type) {
+    case 0x14: T.crsfCount[0]++; break;
+    case 0x08: T.crsfCount[1]++; break;
+    case 0x1E: T.crsfCount[2]++; break;
+    case 0x21: T.crsfCount[3]++; break;
+    case 0x02: T.crsfCount[4]++; break;
+    case 0x07: case 0x09: T.crsfCount[5]++; break;
+    default: break;
+  }
+  switch (type) {
     case 0x02:   // GPS
       if (n >= 15) {
         T.lat = be32(p); T.lon = be32(p + 4);
@@ -230,7 +239,7 @@ static void crsfFrame(uint8_t type, const uint8_t *p, uint8_t n) {
       break;
     case 0x14:   // estadísticas del enlace
       if (n >= 10) {
-        T.rssiDbm = p[0];
+        T.rssiDbm = (p[0] & 0x80) ? (int8_t)p[0] : -(int16_t)p[0];   // ELRS lo manda con signo; otros, como -dBm
         T.lqUp = p[2];
         T.snrUp = (int8_t)p[3];
         T.lqDown = p[8];
