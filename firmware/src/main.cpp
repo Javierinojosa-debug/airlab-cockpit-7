@@ -8,6 +8,7 @@
 #include "board.h"
 #include "telemetry.h"
 #include "ui.h"
+#include "map.h"
 
 static WiFiManager wm;
 static Preferences prefs;
@@ -21,6 +22,8 @@ static void loadSettings() {
   S.acOverride = prefs.getUChar("ac", 0);
   S.pinned = prefs.getBool("pin", true);
   S.cells = prefs.getUChar("cells2", 0);   // clave nueva: por defecto automático
+  S.mapZoom = prefs.getUChar("mz", 15);
+  S.mapLayer = prefs.getUChar("ml", 0);
   FL.totalSec = prefs.getULong("tot", 0);
   FL.last[0] = prefs.getULong("f0", 0);
   FL.last[1] = prefs.getULong("f1", 0);
@@ -33,6 +36,8 @@ static void saveSettings() {
   prefs.putUChar("ac", S.acOverride);
   prefs.putBool("pin", S.pinned);
   prefs.putUChar("cells2", S.cells);
+  prefs.putUChar("mz", S.mapZoom);
+  prefs.putUChar("ml", S.mapLayer);
   prefs.end();
 }
 
@@ -76,6 +81,8 @@ void setup() {
   if (!boardBegin()) {
     Serial.println("[placa] fallo al iniciar la pantalla");
   }
+  if (mapBegin()) Serial.printf("[mapa] %u teselas, zoom %u-%u\n", mapTileCount(), mapZoomMin(), mapZoomMax());
+  else Serial.println("[mapa] sin mapa grabado");
 
   // Dedo en la pantalla al encender = borrar redes WiFi guardadas
   int16_t tx, ty;

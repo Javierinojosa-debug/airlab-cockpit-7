@@ -2,11 +2,11 @@
 
 Firmware para la **Waveshare ESP32-S3-Touch-LCD-7** (800×480, táctil). Escucha la telemetría MAVLink
 que el Backpack ELRS de la RadioMaster TX15 manda por WiFi (UDP 14550) y la pinta como una cabina:
-PFD fijo a la izquierda y, a la derecha, las páginas ND, ENG, ELEC, NAV, LINK, MANT y AJUST.
+PFD fijo a la izquierda y, a la derecha, las páginas ND, MAPA, ENG, ELEC, NAV, LINK, MANT y AJUST.
 Sirve para el Stallion VTOL (3 motores) y para un dron de 4 motores: lo detecta por el latido
 MAVLink y también se puede elegir a mano.
 
-Versión 0.2.0 · Javier Ruiz-Calderón
+Versión 0.3.0 · Javier Ruiz-Calderón
 
 ## Cargarlo en la pantalla (VS Code + PlatformIO)
 
@@ -65,3 +65,11 @@ Las RPM por motor solo aparecen si la controladora manda ESC_TELEMETRY (ESC con 
 - `src/ui.*` todas las pantallas.
 - `src/main.cpp` arranque, WiFi (WiFiManager), cronómetro de vuelo y ajustes guardados.
 - `src/fonts/` fuente B612 convertida (licencia SIL Open Font License).
+
+## Mapa offline
+
+La memoria de 8 MB se reparte con `partitions.csv`: 3 MB para el programa y casi 5 MB (partición
+`map`, 0x310000) para el mapa. `scripts/build_map.py` descarga del IGN las teselas de la zona de
+Osuna (ortofoto PNOA y mapa topográfico MTN, zoom 12 a 17), las recomprime en JPEG para que quepan
+y genera `map.bin`. Netlify lo hace en cada despliegue y la web de instalación lo graba junto al
+firmware. Mapas: CC BY 4.0 ign.es.

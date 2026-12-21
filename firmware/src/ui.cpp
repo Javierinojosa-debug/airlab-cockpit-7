@@ -6,6 +6,7 @@
 #include "fonts/B612B13.h"
 #include "fonts/B612B16.h"
 #include "fonts/B612B20.h"
+#include "map.h"
 #include "fonts/B612B26.h"
 #include "fonts/B612R11.h"
 #include "fonts/B612R13.h"
@@ -44,9 +45,10 @@ static const uint16_t C_BLACK = 0x0000;
 
 // ------------------------------------------------------------------ zonas táctiles
 enum HitId : uint8_t {
-  H_NONE = 0, H_AIRCRAFT, H_PIN, H_KEY0,  // H_KEY0..H_KEY0+6 = páginas
-  H_SEL_VTOL = H_KEY0 + 7, H_SEL_QUAD, H_SEL_AUTO, H_SEL_ENTER,
-  H_MAN0, H_MAN1, H_AJ_AIRCRAFT, H_AJ_PIN, H_AJ_CELLS, H_AJ_WIFI
+  H_NONE = 0, H_AIRCRAFT, H_PIN, H_KEY0,  // H_KEY0..H_KEY0+PG_COUNT-1 = páginas
+  H_SEL_VTOL = H_KEY0 + PG_COUNT, H_SEL_QUAD, H_SEL_AUTO, H_SEL_ENTER,
+  H_MAN0, H_MAN1, H_AJ_AIRCRAFT, H_AJ_PIN, H_AJ_CELLS, H_AJ_WIFI,
+  H_MAP_ZIN, H_MAP_ZOUT, H_MAP_LAYER
 };
 struct Hit { int16_t x, y, w, h; uint8_t id, region; };
 static Hit hits[48];
@@ -863,9 +865,148 @@ static void drawAJUST(int16_t x, int16_t y, int16_t w, int16_t h) {
   text(x + 4, y + h - 6, "AIRLAB Cockpit " FW_VERSION " · Waveshare ESP32-S3 7\"", &B612R11, C_GREY);
 }
 
+
+// ------------------------------------------------------------------ MAPA
+// Zonas de zoom que se pueden elegir (las del mapa grabado, o 12–17 si no hay mapa)
+static uint8_t mapZoomMinUi() { return mapTileCount() ? mapZoomMin() : 12; }
+static uint8_t mapZoomMaxUi() { return mapTileCount() ? mapZoomMax() : 17; }
+
+// Estela: últimas posiciones GPS (cada 3 m como mínimo)
+static const uint16_t TRAIL_N = 400;
+static int32_t trLat[TRAIL_N], trLon[TRAIL_N];
+static uint16_t trCount = 0, trHead = 0;
+static void trailUpdate() {
+  if (T.fixType < 3 || !fresh(T.tPos) || (T.lat == 0 && T.lon == 0)) return;
+  if (trCount) {
+    uint16_t last = (trHead + TRAIL_N - 1) % TRAIL_N;
+    float dy = (T.lat - trLat[last]) * 0.0111f;
+    float dx = (T.lon - trLon[last]) * 0.0111f * cosf(T.lat * 1e-7f * DEG_TO_RAD);
+    if (dx * dx + dy * dy < 9.0f) return;
+  }
+  trLat[trHead] = T.lat; trLon[trHead] = T.lon;
+  trHead = (trHead + 1) % TRAIL_N;
+  if (trCount < TRAIL_N) trCount++;
+}
+
+static void mapButton(int16_t x, int16_t y, int16_t w, int16_t h, const char *label, uint8_t id, bool on = false) {
+  box(x, y, w, h, on ? C_CYAN : rgb(0x0a, 0x0d, 0x12), on ? C_CYAN : C_LIGHT, 5);
+  text(x + w / 2, y + h / 2 + 6, label, &B612B16, on ? C_BG : C_WHITE, AL_CENTER);
+  addHit(x - 4, y - 4, w + 8, h + 8, id);
+}
+
+// Etiqueta con fondo oscuro para que se lea sobre la foto aérea
+static void mapLabel(int16_t x, int16_t y, const char *s, const GFXfont *f, uint16_t c, Align al = AL_LEFT) {
+  int16_t tw = textW(s, f);
+  int16_t bx = al == AL_RIGHT ? x - tw - 5 : (al == AL_CENTER ? x - tw / 2 - 5 : x - 5);
+  gfx->fillRoundRect(bx, y - 14, tw + 10, 19, 4, rgb(0x06, 0x09, 0x0d));
+  text(x, y, s, f, c, al);
+}
+
+static void drawMAP(int16_t x, int16_t y, int16_t w, int16_t h) {
+  const bool gps = T.fixType >= 3 && fresh(T.tPos) && !(T.lat == 0 && T.lon == 0);
+  const double lat = gps ? T.lat * 1e-7 : mapCenterLat();
+  const double lon = gps ? T.lon * 1e-7 : mapCenterLon();
+  if (S.mapZoom < mapZoomMinUi()) S.mapZoom = mapZoomMinUi();
+  if (S.mapZoom > mapZoomMaxUi()) S.mapZoom = mapZoomMaxUi();
+  if (!mapHasLayer(S.mapLayer) && mapHasLayer(S.mapLayer ^ 1)) S.mapLayer ^= 1;
+  const uint8_t z = S.mapZoom;
+
+  const uint16_t missing = mapDraw(gfx->getFramebuffer(), SCREEN_W, x, y, w, h, lat, lon, z, S.mapLayer);
+
+  double cx, cy;
+  mapProject(lat, lon, z, cx, cy);
+  auto toScreen = [&](int32_t la, int32_t lo, float &sx, float &sy) {
+    double px, py;
+    mapProject(la * 1e-7, lo * 1e-7, z, px, py);
+    sx = x + w / 2 + (float)(px - cx);
+    sy = y + h / 2 + (float)(py - cy);
+  };
+  auto inside = [&](float sx, float sy) { return sx >= x + 2 && sx < x + w - 2 && sy >= y + 2 && sy < y + h - 2; };
+
+  // Estela
+  if (trCount > 1) {
+    float px = 0, py = 0;
+    for (uint16_t i = 0; i < trCount; i++) {
+      uint16_t k = (trHead + TRAIL_N - trCount + i) % TRAIL_N;
+      float sx, sy;
+      toScreen(trLat[k], trLon[k], sx, sy);
+      if (i && inside(sx, sy) && inside(px, py)) thickLine(px, py, sx, sy, C_MAGENTA, 2);
+      px = sx; py = sy;
+    }
+  }
+  // Casa
+  if (T.hasHome) {
+    float hx, hy;
+    toScreen(T.homeLat, T.homeLon, hx, hy);
+    if (inside(hx, hy)) {
+      gfx->fillCircle(hx, hy, 10, rgb(0x06, 0x09, 0x0d));
+      gfx->drawCircle(hx, hy, 10, C_CYAN);
+      text(hx, hy + 5, "H", &B612B13, C_CYAN, AL_CENTER);
+    }
+  }
+  // Aeronave: flecha con el rumbo (el del GPS si avanza; si no, el de la controladora)
+  const int16_t ax = x + w / 2, ay = y + h / 2;
+  if (gps) {
+    float hdg = (T.groundspeed > 2.0f) ? T.cog : (float)T.heading;
+    float a = hdg * DEG_TO_RAD, s = sinf(a), c = cosf(a);
+    auto rot = [&](float px, float py, int16_t &ox, int16_t &oy) { ox = ax + px * c - py * s; oy = ay + px * s + py * c; };
+    int16_t x0, y0, x1, y1, x2, y2, x3, y3;
+    rot(0, -16, x0, y0); rot(-11, 11, x1, y1); rot(0, 5, x2, y2); rot(11, 11, x3, y3);
+    gfx->fillTriangle(x0, y0, x1, y1, x2, y2, C_YELLOW);
+    gfx->fillTriangle(x0, y0, x2, y2, x3, y3, C_YELLOW);
+    thickLine(x0, y0, x1, y1, C_BLACK, 1); thickLine(x0, y0, x3, y3, C_BLACK, 1);
+  } else {
+    // Sin GPS: cruz en el centro de Osuna
+    gfx->drawFastHLine(ax - 10, ay, 21, C_AMBER);
+    gfx->drawFastVLine(ax, ay - 10, 21, C_AMBER);
+    gfx->drawCircle(ax, ay, 6, C_AMBER);
+  }
+
+  // Barra de escala (1-2-5 x 10^n metros, de 60 a 150 px)
+  {
+    const double mpp = mapMetersPerPixel(lat, z);
+    const float steps[] = {10, 20, 50, 100, 200, 500, 1000, 2000, 5000};
+    float m = steps[0];
+    for (float s : steps) if (s / mpp <= 140) m = s;
+    int16_t bw = (int16_t)(m / mpp);
+    int16_t sx = x + 10, sy = y + h - 30;
+    gfx->fillRoundRect(sx - 5, sy - 16, bw + 10, 26, 4, rgb(0x06, 0x09, 0x0d));
+    gfx->fillRect(sx, sy + 2, bw, 3, C_WHITE);
+    gfx->drawFastVLine(sx, sy - 2, 8, C_WHITE);
+    gfx->drawFastVLine(sx + bw - 1, sy - 2, 8, C_WHITE);
+    char b[16];
+    if (m >= 1000) snprintf(b, sizeof(b), "%d km", (int)(m / 1000)); else snprintf(b, sizeof(b), "%d m", (int)m);
+    text(sx + bw / 2, sy - 3, b, &B612R11, C_WHITE, AL_CENTER);
+  }
+  // Atribución obligatoria de la licencia CC BY 4.0 del IGN
+  mapLabel(x + w - 8, y + h - 8, S.mapLayer ? "CC BY 4.0 ign.es · MTN" : "CC BY 4.0 ign.es · PNOA", &B612R11, C_LIGHT, AL_RIGHT);
+
+  // Estado arriba a la izquierda
+  char b[48];
+  if (!mapTileCount()) mapLabel(x + 10, y + 20, "SIN MAPA · reinstala desde la web", &B612B11, C_RED);
+  else if (!gps) mapLabel(x + 10, y + 20, "SIN GPS · centrado en Osuna", &B612B11, C_AMBER);
+  else if (missing) mapLabel(x + 10, y + 20, "FUERA DE LA ZONA DEL MAPA", &B612B11, C_AMBER);
+  else {
+    snprintf(b, sizeof(b), "%.5f  %.5f", lat, lon);
+    mapLabel(x + 10, y + 20, b, &B612R11, C_GREEN);
+  }
+  if (gps && T.hasHome) {
+    snprintf(b, sizeof(b), "CASA %s", num(T.homeDist, 0, " m"));
+    mapLabel(x + 10, y + 42, b, &B612R11, C_CYAN);
+  }
+
+  // Botones: zoom y capa
+  const int16_t bx = x + w - 52;
+  mapButton(bx, y + 10, 42, 38, "+", H_MAP_ZIN);
+  mapButton(bx, y + 56, 42, 38, "-", H_MAP_ZOUT);
+  snprintf(b, sizeof(b), "Z%d", z);
+  mapLabel(bx + 21, y + 118, b, &B612R11, C_LIGHT, AL_CENTER);
+  mapButton(bx - 20, y + 134, 62, 32, S.mapLayer ? "TOPO" : "ORTO", H_MAP_LAYER);
+}
+
 // ------------------------------------------------------------------ pantalla de sistemas
-static const char *pageTitle[] = {"ND · NAVEGACIÓN", "ENG · MOTORES", "ELEC · ELÉCTRICO", "NAV · SENSORES", "LINK · ENLACE", "MANT · MANTENIMIENTO", "AJUSTES"};
-static const char *pageKey[] = {"ND", "ENG", "ELEC", "NAV", "LINK", "MANT", "AJUST"};
+static const char *pageTitle[] = {"ND · NAVEGACIÓN", "MAPA · POSICIÓN", "ENG · MOTORES", "ELEC · ELÉCTRICO", "NAV · SENSORES", "LINK · ENLACE", "MANT · MANTENIMIENTO", "AJUSTES"};
+static const char *pageKey[] = {"ND", "MAPA", "ENG", "ELEC", "NAV", "LINK", "MANT", "AJUST"};
 
 static void drawSD(int16_t x, int16_t y, int16_t w, int16_t h) {
   box(x, y, w, h, C_BLACK, C_BORDER, 6);
@@ -876,6 +1017,7 @@ static void drawSD(int16_t x, int16_t y, int16_t w, int16_t h) {
   int16_t cx = x + 8, cy = y + 34, cw = w - 16, ch = h - 42;
   switch (U.page) {
     case PG_ND: drawND(cx, cy, cw, ch); break;
+    case PG_MAP: drawMAP(x + 1, y + 27, w - 2, h - 28); break;
     case PG_ENG: drawENG(cx, cy, cw, ch); break;
     case PG_ELEC: drawELEC(cx, cy, cw, ch); break;
     case PG_NAV: drawNAV(cx, cy, cw, ch); break;
@@ -911,17 +1053,19 @@ static void drawMemo() {
 
 static void drawKeys() {
   gfx->fillRect(0, 430, SCREEN_W, 50, rgb(0x0a, 0x0d, 0x12));
-  for (int i = 0; i < 8; i++) {
-    int16_t kx = i * 100 + 2, ky = 432, kw = 96, kh = 46;
+  const int nk = PG_COUNT + 1;
+  const int16_t step = SCREEN_W / nk;
+  for (int i = 0; i < nk; i++) {
+    int16_t kx = i * step + 2, ky = 432, kw = step - 4, kh = 46;
     if (i == 0) {
       box(kx, ky, kw, kh, S.pinned ? C_YELLOW : rgb(0x0a, 0x0d, 0x12), C_YELLOW, 4);
       text(kx + kw / 2, ky + 29, "PFD", &B612B13, S.pinned ? C_BG : C_YELLOW, AL_CENTER);
-      addHit(i * 100, 430, 100, 50, H_PIN);
+      addHit(i * step, 430, step, 50, H_PIN);
     } else {
       bool on = U.page == i - 1;
       box(kx, ky, kw, kh, on ? C_CYAN : C_KEY, on ? C_CYAN : rgb(0x2a, 0x35, 0x42), 4);
       text(kx + kw / 2, ky + 29, pageKey[i - 1], &B612B13, on ? C_BG : C_LIGHT, AL_CENTER);
-      addHit(i * 100, 430, 100, 50, H_KEY0 + i - 1);
+      addHit(i * step, 430, step, 50, H_KEY0 + i - 1);
     }
   }
 }
@@ -995,6 +1139,7 @@ static void drawWifi() {
 
 // ------------------------------------------------------------------ render y toques
 void uiRender(uint8_t mask) {
+  trailUpdate();
   if (U.screen != SC_CABINA) {
     // Selección y WiFi: pantalla completa, a poco ritmo
     nHits = 0;
@@ -1044,7 +1189,7 @@ UiAction uiTap(int16_t x, int16_t y) {
   if (id == H_NONE) return ACT_NONE;
   if (id == H_AIRCRAFT) { U.screen = (U.screen == SC_SELECT) ? SC_CABINA : SC_SELECT; return ACT_NONE; }
   if (id == H_PIN) { S.pinned = !S.pinned; return ACT_SAVE_SETTINGS; }
-  if (id >= H_KEY0 && id < H_KEY0 + 7) { U.page = (Page)(id - H_KEY0); return ACT_NONE; }
+  if (id >= H_KEY0 && id < H_KEY0 + PG_COUNT) { U.page = (Page)(id - H_KEY0); return ACT_NONE; }
   switch (id) {
     case H_SEL_VTOL: S.acOverride = 1; return ACT_SAVE_SETTINGS;
     case H_SEL_QUAD: S.acOverride = 2; return ACT_SAVE_SETTINGS;
@@ -1056,6 +1201,9 @@ UiAction uiTap(int16_t x, int16_t y) {
     case H_AJ_PIN: S.pinned = !S.pinned; return ACT_SAVE_SETTINGS;
     case H_AJ_CELLS: S.cells = S.cells == 0 ? 6 : (S.cells == 6 ? 4 : (S.cells == 4 ? 3 : 0)); return ACT_SAVE_SETTINGS;
     case H_AJ_WIFI: return ACT_START_PORTAL;
+    case H_MAP_ZIN: if (S.mapZoom < mapZoomMaxUi()) S.mapZoom++; return ACT_SAVE_SETTINGS;
+    case H_MAP_ZOUT: if (S.mapZoom > mapZoomMinUi()) S.mapZoom--; return ACT_SAVE_SETTINGS;
+    case H_MAP_LAYER: S.mapLayer = S.mapLayer ? 0 : 1; return ACT_SAVE_SETTINGS;
     default: return ACT_NONE;
   }
 }
