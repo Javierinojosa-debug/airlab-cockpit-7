@@ -15,6 +15,7 @@ struct Telem {
   uint32_t customMode = 0;
   bool armed = false;
   char mode[16] = "---";
+  char modeSub[24] = "";   // aclaración del modo (CRSF), p. ej. "airmode activado"
   bool vtolMode = false;        // modos Q de ArduPlane
 
   // Actitud y vuelo

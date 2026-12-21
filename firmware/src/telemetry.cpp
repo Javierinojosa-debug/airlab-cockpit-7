@@ -263,12 +263,24 @@ static void crsfFrame(uint8_t type, const uint8_t *p, uint8_t n) {
       m[k] = 0;
       // Betaflight marca el desarmado con un símbolo al final: '*' (desarmado) o '!' (armado bloqueado).
       // "!FS!" es el failsafe: empieza por '!' y no es desarmado.
-      bool failsafe = k && m[0] == '!';
-      bool disarmed = !failsafe && k && (m[k - 1] == '*' || m[k - 1] == '!');
+      bool disarmed = k && (m[k - 1] == '*' || (m[k - 1] == '!' && strcmp(m, "!FS!") != 0));
       if (disarmed) m[--k] = 0;
       T.armed = !disarmed;
-      strncpy(T.mode, m, sizeof(T.mode) - 1);
+      // Nombres de Betaflight -> nombres de los modos tal como salen en el configurador
+      static const char *const names[][3] = {
+        {"AIR", "ACRO", "airmode activado"}, {"ACRO", "ACRO", "sin airmode"},
+        {"STAB", "ANGLE", "autonivelado"},   {"ANGL", "ANGLE", "autonivelado"},
+        {"HOR", "HORIZON", "autonivelado"},  {"RTH", "GPS RESCUE", "volviendo a casa"},
+        {"MANU", "PASSTHRU", "sin estabilizar"}, {"!FS!", "FAILSAFE", "sin señal de radio"},
+        {"ALTH", "ALT HOLD", "mantiene altura"}, {"POSH", "POS HOLD", "mantiene posición"},
+        {"WAIT", "ESPERA GPS", "rescate esperando fix"}, {"!ERR", "ERROR", "revisa Betaflight"},
+      };
+      const char *shown = m, *sub = "";
+      for (auto &e : names) if (!strcmp(m, e[0])) { shown = e[1]; sub = e[2]; break; }
+      strncpy(T.mode, shown, sizeof(T.mode) - 1);
       T.mode[sizeof(T.mode) - 1] = 0;
+      strncpy(T.modeSub, sub, sizeof(T.modeSub) - 1);
+      T.modeSub[sizeof(T.modeSub) - 1] = 0;
       T.detected = VK_QUAD;   // CRSF = dron con Betaflight
       T.isCopterFw = true;
       T.vtolMode = false;

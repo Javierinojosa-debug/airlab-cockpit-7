@@ -187,6 +187,10 @@ static uint16_t sevColor(float v, float amber, float red) {
 static uint8_t cellCount() {
   if (S.cells) return S.cells;
   static uint8_t detected = 0;
+  static uint32_t lastSys = 0;
+  // Más de 5 s sin datos de batería (dron apagado o batería cambiada): volver a detectar
+  if (!T.tSys || (lastSys && T.tSys - lastSys > 5000)) detected = 0;
+  lastSys = T.tSys;
   if (!detected && T.voltage > 2.5f) detected = (uint8_t)ceilf(T.voltage / 4.35f);
   return detected ? detected : 1;
 }
@@ -537,8 +541,25 @@ static void drawND(int16_t x, int16_t y, int16_t w, int16_t h) {
   int bp = battPct();
   snprintf(b, sizeof(b), "%d %%", bp >= 0 ? bp : 0);
   char sub[32]; snprintf(sub, sizeof(sub), "%s · %s", num(T.voltage, 1, " V"), num(T.current, 0, " A"));
-  card(cx2, y, cw, ch, "BATERÍA", fresh(T.tSys, 5000) ? b : "--", perCell < 3.5f ? C_RED : (bp >= 0 && bp < 25 ? C_AMBER : C_GREEN), fresh(T.tSys, 5000) ? sub : nullptr);
-  if (q) card(cx2, y + ch + 6, cw, ch, "MODO DE VUELO", fresh(T.tHeartbeat) ? T.mode : "---", C_YELLOW);
+  {
+    // Tarjeta de batería como en el diseño: celdas en el título, % grande, corriente al lado y barra
+    const bool ok = fresh(T.tSys, 5000);
+    const uint16_t bc = perCell < 3.5f ? C_RED : (bp >= 0 && bp < 25 ? C_AMBER : C_GREEN);
+    char ttl[20]; snprintf(ttl, sizeof(ttl), "BATERÍA %dS", cellCount());
+    box(cx2, y, cw, ch, C_PANEL, C_BORDER, 6);
+    text(cx2 + 8, y + 15, ok ? ttl : "BATERÍA", &B612R11, C_GREY);
+    text(cx2 + 8, y + 39, ok ? b : "--", &B612B20, bc);
+    if (ok) {
+      int16_t pw = textW(b, &B612B20);
+      text(cx2 + 16 + pw, y + 37, num(T.current, 0, " A"), &B612R13, C_LIGHT);
+      text(cx2 + cw - 8, y + 37, num(T.voltage, 1, " V"), &B612R13, C_LIGHT, AL_RIGHT);
+      int16_t bw = cw - 16, fill = bp > 0 ? bw * bp / 100 : 0;
+      gfx->fillRoundRect(cx2 + 8, y + ch - 14, bw, 6, 3, C_BORDER);
+      if (fill > 0) gfx->fillRoundRect(cx2 + 8, y + ch - 14, fill, 6, 3, bc);
+    }
+  }
+  if (q) card(cx2, y + ch + 6, cw, ch, "MODO DE VUELO", fresh(T.tHeartbeat) ? T.mode : "---", C_YELLOW,
+              fresh(T.tHeartbeat) && T.modeSub[0] ? T.modeSub : nullptr);
   else card(cx2, y + ch + 6, cw, ch, "CONFIGURACIÓN", T.vtolMode ? "VTOL" : "AVIÓN", C_YELLOW, T.vtolMode ? "motores en vertical" : "vuelo de crucero");
   uint32_t ft = U.armedSince ? (millis() - U.armedSince) / 1000 : U.lastFlightSec;
   card(cx2, y + 2 * (ch + 6), cw, ch, "TIEMPO DE VUELO", mmss(ft), C_WHITE, U.armedSince ? "en vuelo" : "último vuelo");
