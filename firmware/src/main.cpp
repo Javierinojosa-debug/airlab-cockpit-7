@@ -117,7 +117,12 @@ void setup() {
 
 void loop() {
   uint32_t now = millis();
-  wm.process();
+  // Portal de configuración: al guardar una red nueva y conectarse, volver a la cabina.
+  // (Si la pantalla ya estaba conectada a otra red, el chequeo de abajo no lo detecta.)
+  if (wm.process() || (U.portalActive && !wm.getConfigPortalActive() && WiFi.status() == WL_CONNECTED)) {
+    onWifiUp();
+    needFull = true;
+  }
 
   if (now - tWifiCheck > 1000) {
     tWifiCheck = now;

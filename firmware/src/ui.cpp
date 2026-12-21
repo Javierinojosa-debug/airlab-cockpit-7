@@ -1220,7 +1220,7 @@ static void drawWifi() {
   text(40, 230, "2. Se abre una página (si no, entra en 192.168.4.1).", &B612R13, C_LIGHT);
   text(40, 260, "3. Elige la red del Backpack (ExpressLRS TX Backpack...),", &B612R13, C_LIGHT);
   text(40, 284, "   clave expresslrs, o el punto de acceso de tu móvil.", &B612R13, C_LIGHT);
-  text(40, 320, "4. La pantalla se reinicia y escucha MAVLink en UDP 14550.", &B612R13, C_LIGHT);
+  text(40, 320, "4. La pantalla se conecta y escucha la telemetría (UDP 14550).", &B612R13, C_LIGHT);
   text(40, 380, "En la TX15: ExpressLRS › Backpack › Telemetry › WiFi", &B612B13, C_AMBER);
   text(40, 440, "Para borrar las redes guardadas: mantén el dedo en la pantalla al encenderla.", &B612R11, C_GREY);
 }
