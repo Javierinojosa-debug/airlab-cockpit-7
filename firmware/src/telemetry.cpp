@@ -312,7 +312,10 @@ static void crsfByte(uint8_t b) {
 }
 
 void telemetryBegin() {
-  if (udpOpen) return;
+  // Se llama cada vez que la pantalla (re)conecta al WiFi: tras un salto a la zona WiFi del
+  // móvil hay que reabrir el puerto para no quedarse con un socket muerto.
+  if (udpOpen) udp.stop();
+  lastSender = IPAddress();
   udpOpen = udp.begin(14550);
   Serial.printf("[mavlink] escuchando UDP 14550: %s\n", udpOpen ? "sí" : "error");
 }
