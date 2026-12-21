@@ -20,7 +20,7 @@ static void loadSettings() {
   prefs.begin("airlab", true);
   S.acOverride = prefs.getUChar("ac", 0);
   S.pinned = prefs.getBool("pin", true);
-  S.cells = prefs.getUChar("cells", 6);
+  S.cells = prefs.getUChar("cells2", 0);   // clave nueva: por defecto automático
   FL.totalSec = prefs.getULong("tot", 0);
   FL.last[0] = prefs.getULong("f0", 0);
   FL.last[1] = prefs.getULong("f1", 0);
@@ -32,7 +32,7 @@ static void saveSettings() {
   prefs.begin("airlab", false);
   prefs.putUChar("ac", S.acOverride);
   prefs.putBool("pin", S.pinned);
-  prefs.putUChar("cells", S.cells);
+  prefs.putUChar("cells2", S.cells);
   prefs.end();
 }
 

@@ -3,7 +3,7 @@
 #include <Arduino.h>
 #include "telemetry.h"
 
-#define FW_VERSION "0.2.1"
+#define FW_VERSION "0.2.2"
 
 enum Page : uint8_t { PG_ND = 0, PG_ENG, PG_ELEC, PG_NAV, PG_LINK, PG_MANT, PG_AJUST, PG_COUNT };
 enum Screen : uint8_t { SC_CABINA = 0, SC_SELECT, SC_WIFI };
@@ -11,7 +11,7 @@ enum Screen : uint8_t { SC_CABINA = 0, SC_SELECT, SC_WIFI };
 struct Settings {
   uint8_t acOverride = 0;   // 0 = automático (lo dice el latido), 1 = VTOL, 2 = dron 4 motores
   bool pinned = true;       // PFD fijo a la izquierda
-  uint8_t cells = 6;        // celdas de la batería
+  uint8_t cells = 0;        // celdas de la batería (0 = automático por tensión)
 };
 
 struct FlightLog {

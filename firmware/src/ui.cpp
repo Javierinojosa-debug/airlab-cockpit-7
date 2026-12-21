@@ -181,6 +181,30 @@ static uint16_t sevColor(float v, float amber, float red) {
   return v >= red ? C_RED : (v >= amber ? C_AMBER : C_GREEN);
 }
 
+
+// ------------------------------------------------------------------ batería
+// Celdas: las del ajuste o, en AUTOMÁTICO (0), deducidas de la tensión (máx. 4,35 V por celda).
+static uint8_t cellCount() {
+  if (S.cells) return S.cells;
+  static uint8_t detected = 0;
+  if (!detected && T.voltage > 2.5f) detected = (uint8_t)ceilf(T.voltage / 4.35f);
+  return detected ? detected : 1;
+}
+static float cellV() { return T.voltage / cellCount(); }
+// Carga estimada por la tensión de cada celda (curva LiPo en reposo). Betaflight manda un % que
+// solo cuenta los mAh gastados desde que se encendió, así que no sirve para saber la carga real.
+static int battPct() {
+  if (T.voltage < 2.5f) return -1;
+  static const float v[] = {3.27f, 3.61f, 3.69f, 3.71f, 3.73f, 3.75f, 3.77f, 3.79f, 3.80f, 3.82f, 3.84f,
+                            3.85f, 3.87f, 3.91f, 3.95f, 3.98f, 4.02f, 4.08f, 4.11f, 4.15f, 4.20f};
+  float c = cellV();
+  if (c <= v[0]) return 0;
+  for (int i = 1; i < 21; i++) {
+    if (c <= v[i]) return (int)roundf(5 * (i - 1) + 5 * (c - v[i - 1]) / (v[i] - v[i - 1]));
+  }
+  return 100;
+}
+
 VehicleKind activeKind() {
   if (S.acOverride == 1) return VK_VTOL;
   if (S.acOverride == 2) return VK_QUAD;
@@ -221,7 +245,7 @@ static void drawTopBar() {
   int16_t rx = SCREEN_W - 12;
   if (T.tSys) {
     snprintf(b, sizeof(b), "%s", num(T.voltage, 1, " V"));
-    float perCell = T.voltage / S.cells;
+    float perCell = cellV();
     text(rx, 23, b, &B612R13, perCell < 3.5f ? C_RED : (perCell < 3.65f ? C_AMBER : C_GREEN), AL_RIGHT);
     rx -= textW(b, &B612R13) + 14;
   }
@@ -509,10 +533,11 @@ static void drawND(int16_t x, int16_t y, int16_t w, int16_t h) {
   int16_t cx2 = x + 256, cw = w - 256;
   if (cw > 230) cw = 230;
   int16_t ch = (h - 18) / 4;
-  float perCell = T.voltage / S.cells;
-  snprintf(b, sizeof(b), "%d %%", T.batteryPct >= 0 ? T.batteryPct : 0);
+  float perCell = cellV();
+  int bp = battPct();
+  snprintf(b, sizeof(b), "%d %%", bp >= 0 ? bp : 0);
   char sub[32]; snprintf(sub, sizeof(sub), "%s · %s", num(T.voltage, 1, " V"), num(T.current, 0, " A"));
-  card(cx2, y, cw, ch, "BATERÍA", T.tSys ? b : "--", T.batteryPct >= 0 && T.batteryPct < 25 ? C_AMBER : (perCell < 3.5f ? C_RED : C_GREEN), T.tSys ? sub : nullptr);
+  card(cx2, y, cw, ch, "BATERÍA", T.tSys ? b : "--", perCell < 3.5f ? C_RED : (bp >= 0 && bp < 25 ? C_AMBER : C_GREEN), T.tSys ? sub : nullptr);
   if (q) card(cx2, y + ch + 6, cw, ch, "MODO DE VUELO", T.mode, C_YELLOW);
   else card(cx2, y + ch + 6, cw, ch, "CONFIGURACIÓN", T.vtolMode ? "VTOL" : "AVIÓN", C_YELLOW, T.vtolMode ? "motores en vertical" : "vuelo de crucero");
   uint32_t ft = U.armedSince ? (millis() - U.armedSince) / 1000 : U.lastFlightSec;
@@ -604,12 +629,12 @@ static void drawELEC(int16_t x, int16_t y, int16_t w, int16_t h) {
   char b[48];
   int16_t bw = 240, bx = x + (w - bw) / 2;
   box(bx, y, bw, 62, C_BLACK, C_GREEN, 4);
-  snprintf(b, sizeof(b), "BAT %dS", S.cells);
+  snprintf(b, sizeof(b), "BAT %dS%s", cellCount(), S.cells ? "" : " (auto)");
   text(bx + bw / 2, y + 18, b, &B612B13, C_WHITE, AL_CENTER);
   snprintf(b, sizeof(b), "%s · %s", num(T.voltage, 1, " V"), num(T.current, 1, " A"));
   text(bx + bw / 2, y + 36, T.tSys ? b : "sin datos", &B612R13, C_GREEN, AL_CENTER);
-  if (T.mahUsed >= 0) snprintf(b, sizeof(b), "%ld mAh · %s/celda", (long)T.mahUsed, num(T.voltage / S.cells, 2, " V"));
-  else snprintf(b, sizeof(b), "%s/celda", num(T.voltage / S.cells, 2, " V"));
+  if (T.mahUsed >= 0) snprintf(b, sizeof(b), "%ld mAh · %s/celda", (long)T.mahUsed, num(cellV(), 2, " V"));
+  else snprintf(b, sizeof(b), "%s/celda", num(cellV(), 2, " V"));
   text(bx + bw / 2, y + 53, b, &B612R11, C_LIGHT, AL_CENTER);
   gfx->fillRect(x + w / 2 - 1, y + 62, 2, 16, C_GREEN);
   int16_t pw = w * 86 / 100, px = x + (w - pw) / 2;
@@ -631,7 +656,7 @@ static void drawELEC(int16_t x, int16_t y, int16_t w, int16_t h) {
   }
   box(x, y + h - 34, w, 30, C_PANEL, C_PANEL, 6);
   kv(x + 10, y + h - 14, w / 2 - 30, "Consumo", T.mahUsed >= 0 ? num(T.mahUsed, 0, " mAh") : "--");
-  kv(x + w / 2 + 10, y + h - 14, w / 2 - 20, "Batería", T.batteryPct >= 0 ? num(T.batteryPct, 0, " %") : "--", C_GREEN);
+  kv(x + w / 2 + 10, y + h - 14, w / 2 - 20, "Carga (tensión)", battPct() >= 0 ? num(battPct(), 0, " %") : "--", C_GREEN);
 }
 
 // ------------------------------------------------------------------ NAV
@@ -746,7 +771,7 @@ static void drawMANT(int16_t x, int16_t y, int16_t w, int16_t h) {
   char b[48];
   struct Chk { const char *t; bool ok; } chk[7];
   int n = 0;
-  float perCell = T.voltage / S.cells;
+  float perCell = cellV();
   snprintf(b, sizeof(b), "Batería ≥ 3,7 V/celda (%s)", num(perCell, 2));
   chk[n++] = {b, T.tSys && perCell >= 3.7f};
   chk[n++] = {"GPS 3D · HDOP < 1,5", T.fixType >= 3 && T.hdop < 1.5f};
@@ -807,7 +832,8 @@ static void drawAJUST(int16_t x, int16_t y, int16_t w, int16_t h) {
   const char *ac = S.acOverride == 1 ? "STALLION VTOL" : S.acOverride == 2 ? "DRON 4 MOTORES" : "AUTOMÁTICA";
   ajRow(x, y, w, "Aeronave", ac, 0, H_AJ_AIRCRAFT);
   ajRow(x, y + 42, w, "PFD fijo al arrancar", S.pinned ? "SÍ" : "NO", 0, H_AJ_PIN);
-  char b[24]; snprintf(b, sizeof(b), "%dS", S.cells);
+  char b[24];
+  if (S.cells) snprintf(b, sizeof(b), "%dS", S.cells); else snprintf(b, sizeof(b), "AUTO (%dS)", cellCount());
   ajRow(x, y + 84, w, "Celdas de la batería", b, 0, H_AJ_CELLS);
   ajRow(x, y + 126, w, "Red WiFi", "CAMBIAR", 0, H_AJ_WIFI);
   ajRow(x, y + 168, w, "Conectado a", U.wifiConnected ? U.ssid : "--", U.wifiConnected ? C_GREEN : C_AMBER, 0);
@@ -856,7 +882,7 @@ static void drawMemo() {
     snprintf(b, sizeof(b), "%s", T.text);
     msg = b;
     col = T.textSeverity <= 3 ? C_RED : (T.textSeverity == 4 ? C_AMBER : C_LIGHT);
-  } else if (T.batteryPct >= 0 && T.batteryPct < 25) { msg = "BATERÍA BAJA"; col = C_AMBER; }
+  } else if (battPct() >= 0 && battPct() < 25) { msg = "BATERÍA BAJA"; col = C_AMBER; }
   else if (T.fixType < 3) { msg = "SIN FIX GPS 3D"; col = C_AMBER; }
   else { msg = "GPS 3D · EKF OK · ENLACE OK"; col = C_GREEN; }
   text(76, 420, msg, &B612R13, col);
@@ -1007,7 +1033,7 @@ UiAction uiTap(int16_t x, int16_t y) {
     case H_MAN1: U.manual[1] = !U.manual[1]; return ACT_NONE;
     case H_AJ_AIRCRAFT: U.screen = SC_SELECT; return ACT_NONE;
     case H_AJ_PIN: S.pinned = !S.pinned; return ACT_SAVE_SETTINGS;
-    case H_AJ_CELLS: S.cells = S.cells == 6 ? 4 : (S.cells == 4 ? 3 : 6); return ACT_SAVE_SETTINGS;
+    case H_AJ_CELLS: S.cells = S.cells == 0 ? 6 : (S.cells == 6 ? 4 : (S.cells == 4 ? 3 : 0)); return ACT_SAVE_SETTINGS;
     case H_AJ_WIFI: return ACT_START_PORTAL;
     default: return ACT_NONE;
   }

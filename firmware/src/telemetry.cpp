@@ -261,7 +261,10 @@ static void crsfFrame(uint8_t type, const uint8_t *p, uint8_t n) {
       char m[16]; uint8_t k = 0;
       for (uint8_t i = 0; i < n && p[i] && k < sizeof(m) - 1; i++) m[k++] = p[i];
       m[k] = 0;
-      bool disarmed = k && m[k - 1] == '*';
+      // Betaflight marca el desarmado con un símbolo al final: '*' (desarmado) o '!' (armado bloqueado).
+      // "!FS!" es el failsafe: empieza por '!' y no es desarmado.
+      bool failsafe = k && m[0] == '!';
+      bool disarmed = !failsafe && k && (m[k - 1] == '*' || m[k - 1] == '!');
       if (disarmed) m[--k] = 0;
       T.armed = !disarmed;
       strncpy(T.mode, m, sizeof(T.mode) - 1);
