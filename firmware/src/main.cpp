@@ -127,6 +127,12 @@ void loop() {
       U.armedSince = 0;
     }
     wasArmed = T.armed;
+  } else if (wasArmed && !fresh(T.tHeartbeat, 10000)) {
+    // 10 s sin telemetría: se da el vuelo por terminado (dron apagado o fuera de alcance)
+    if (U.armedSince) { U.lastFlightSec = (now - U.armedSince) / 1000; saveFlight(U.lastFlightSec); }
+    U.armedSince = 0;
+    wasArmed = false;
+    T.armed = false;
   }
 
   // Táctil: una acción por toque

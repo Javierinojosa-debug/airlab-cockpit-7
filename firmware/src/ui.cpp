@@ -194,7 +194,7 @@ static float cellV() { return T.voltage / cellCount(); }
 // Carga estimada por la tensión de cada celda (curva LiPo en reposo). Betaflight manda un % que
 // solo cuenta los mAh gastados desde que se encendió, así que no sirve para saber la carga real.
 static int battPct() {
-  if (T.voltage < 2.5f) return -1;
+  if (T.voltage < 2.5f || !fresh(T.tSys, 5000)) return -1;
   static const float v[] = {3.27f, 3.61f, 3.69f, 3.71f, 3.73f, 3.75f, 3.77f, 3.79f, 3.80f, 3.82f, 3.84f,
                             3.85f, 3.87f, 3.91f, 3.95f, 3.98f, 4.02f, 4.08f, 4.11f, 4.15f, 4.20f};
   float c = cellV();
@@ -243,7 +243,7 @@ static void drawTopBar() {
   // Derecha: enlace, GPS, batería
   char b[40];
   int16_t rx = SCREEN_W - 12;
-  if (T.tSys) {
+  if (fresh(T.tSys, 5000)) {
     snprintf(b, sizeof(b), "%s", num(T.voltage, 1, " V"));
     float perCell = cellV();
     text(rx, 23, b, &B612R13, perCell < 3.5f ? C_RED : (perCell < 3.65f ? C_AMBER : C_GREEN), AL_RIGHT);
@@ -537,8 +537,8 @@ static void drawND(int16_t x, int16_t y, int16_t w, int16_t h) {
   int bp = battPct();
   snprintf(b, sizeof(b), "%d %%", bp >= 0 ? bp : 0);
   char sub[32]; snprintf(sub, sizeof(sub), "%s · %s", num(T.voltage, 1, " V"), num(T.current, 0, " A"));
-  card(cx2, y, cw, ch, "BATERÍA", T.tSys ? b : "--", perCell < 3.5f ? C_RED : (bp >= 0 && bp < 25 ? C_AMBER : C_GREEN), T.tSys ? sub : nullptr);
-  if (q) card(cx2, y + ch + 6, cw, ch, "MODO DE VUELO", T.mode, C_YELLOW);
+  card(cx2, y, cw, ch, "BATERÍA", fresh(T.tSys, 5000) ? b : "--", perCell < 3.5f ? C_RED : (bp >= 0 && bp < 25 ? C_AMBER : C_GREEN), fresh(T.tSys, 5000) ? sub : nullptr);
+  if (q) card(cx2, y + ch + 6, cw, ch, "MODO DE VUELO", fresh(T.tHeartbeat) ? T.mode : "---", C_YELLOW);
   else card(cx2, y + ch + 6, cw, ch, "CONFIGURACIÓN", T.vtolMode ? "VTOL" : "AVIÓN", C_YELLOW, T.vtolMode ? "motores en vertical" : "vuelo de crucero");
   uint32_t ft = U.armedSince ? (millis() - U.armedSince) / 1000 : U.lastFlightSec;
   card(cx2, y + 2 * (ch + 6), cw, ch, "TIEMPO DE VUELO", mmss(ft), C_WHITE, U.armedSince ? "en vuelo" : "último vuelo");
@@ -632,7 +632,7 @@ static void drawELEC(int16_t x, int16_t y, int16_t w, int16_t h) {
   snprintf(b, sizeof(b), "BAT %dS%s", cellCount(), S.cells ? "" : " (auto)");
   text(bx + bw / 2, y + 18, b, &B612B13, C_WHITE, AL_CENTER);
   snprintf(b, sizeof(b), "%s · %s", num(T.voltage, 1, " V"), num(T.current, 1, " A"));
-  text(bx + bw / 2, y + 36, T.tSys ? b : "sin datos", &B612R13, C_GREEN, AL_CENTER);
+  text(bx + bw / 2, y + 36, fresh(T.tSys, 5000) ? b : "sin datos", &B612R13, C_GREEN, AL_CENTER);
   if (T.mahUsed >= 0) snprintf(b, sizeof(b), "%ld mAh · %s/celda", (long)T.mahUsed, num(cellV(), 2, " V"));
   else snprintf(b, sizeof(b), "%s/celda", num(cellV(), 2, " V"));
   text(bx + bw / 2, y + 53, b, &B612R11, C_LIGHT, AL_CENTER);
@@ -773,7 +773,7 @@ static void drawMANT(int16_t x, int16_t y, int16_t w, int16_t h) {
   int n = 0;
   float perCell = cellV();
   snprintf(b, sizeof(b), "Batería ≥ 3,7 V/celda (%s)", num(perCell, 2));
-  chk[n++] = {b, T.tSys && perCell >= 3.7f};
+  chk[n++] = {b, fresh(T.tSys, 5000) && perCell >= 3.7f};
   chk[n++] = {"GPS 3D · HDOP < 1,5", T.fixType >= 3 && T.hdop < 1.5f};
   chk[n++] = {"EKF OK", fresh(T.tEkf) && T.ekfVel < 0.5f && T.ekfPosH < 0.5f && T.ekfPosV < 0.5f};
   chk[n++] = {"Brújula OK", fresh(T.tEkf) && T.ekfCompass < 0.5f};
