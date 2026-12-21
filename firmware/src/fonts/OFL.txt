@@ -1,0 +1,2 @@
+B612 font: Copyright 2012 The B612 Project Authors. Licensed under the SIL Open Font License 1.1 (https://openfontlicense.org).
+Converted to Adafruit GFX bitmap format for this firmware.

@@ -1,0 +1,43 @@
+// Pantallas de AIRLAB Cockpit: PFD fijo + páginas ND, ENG, ELEC, NAV, LINK, MANT y AJUST.
+#pragma once
+#include <Arduino.h>
+#include "telemetry.h"
+
+#define FW_VERSION "0.1.0"
+
+enum Page : uint8_t { PG_ND = 0, PG_ENG, PG_ELEC, PG_NAV, PG_LINK, PG_MANT, PG_AJUST, PG_COUNT };
+enum Screen : uint8_t { SC_CABINA = 0, SC_SELECT, SC_WIFI };
+
+struct Settings {
+  uint8_t acOverride = 0;   // 0 = automático (lo dice el latido), 1 = VTOL, 2 = dron 4 motores
+  bool pinned = true;       // PFD fijo a la izquierda
+  uint8_t cells = 6;        // celdas de la batería
+};
+
+struct FlightLog {
+  uint32_t totalSec = 0;
+  uint32_t last[3] = {0, 0, 0};   // duración de los 3 últimos vuelos (s)
+};
+
+struct UiState {
+  Page page = PG_ND;
+  Screen screen = SC_CABINA;
+  bool manual[2] = {false, false};    // comprobaciones manuales del prevuelo
+  uint32_t armedSince = 0;            // millis() al armar (0 = desarmado)
+  uint32_t lastFlightSec = 0;
+  bool wifiConnected = false;
+  char ssid[33] = "";
+  char ip[16] = "";
+  bool portalActive = false;
+};
+
+extern Settings S;
+extern FlightLog FL;
+extern UiState U;
+
+// Acciones que el bucle principal debe atender tras un toque
+enum UiAction : uint8_t { ACT_NONE = 0, ACT_SAVE_SETTINGS, ACT_START_PORTAL };
+
+VehicleKind activeKind();
+void uiRender();
+UiAction uiTap(int16_t x, int16_t y);

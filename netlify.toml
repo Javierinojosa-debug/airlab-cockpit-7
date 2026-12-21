@@ -1,0 +1,15 @@
+# Netlify compila el firmware con PlatformIO y publica la web de instalación.
+[build]
+  command = "bash scripts/netlify-build.sh"
+  publish = "site"
+
+[[redirects]]
+  from = "/instalar"
+  to = "/"
+  status = 301
+
+[[headers]]
+  for = "/firmware/*"
+  [headers.values]
+    Cache-Control = "no-cache"
+    Access-Control-Allow-Origin = "*"

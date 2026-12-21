@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Instalar AIRLAB Cockpit en la pantalla de 7"</title>
+<meta name="description" content="Instala AIRLAB Cockpit &amp; Maintenance en la Waveshare ESP32-S3-Touch-LCD-7 directamente desde Chrome.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=B612:wght@400;700&family=Inter:wght@400;500;700&display=swap" rel="stylesheet">
+<script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+<style>
+:root{--bg:#070a0f;--panel:#0d131b;--line:#23303d;--text:#e8edf2;--muted:#b4c0cc;--dim:#8a96a3;--cyan:#4fd6ff;--green:#3ff07a;--amber:#ffb020}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,system-ui,sans-serif;font-size:16px;line-height:1.55}
+.wrap{max-width:1120px;margin:0 auto;padding:48px 24px 64px;display:flex;flex-direction:column;gap:56px}
+h1,h2,h3,.b612{font-family:B612,Inter,sans-serif}
+h1{margin:0;font-size:clamp(30px,5vw,44px);line-height:1.1}
+h2{margin:0;font-size:26px}
+h3{margin:0;font-size:20px}
+p{margin:0}
+.kicker{font-family:B612,sans-serif;font-weight:700;letter-spacing:2px;color:var(--cyan);font-size:14px}
+.muted{color:var(--muted)}
+.dim{color:var(--dim);font-size:14px}
+header{display:flex;flex-wrap:wrap;gap:40px;align-items:center}
+header .txt{flex:1 1 420px;min-width:0;display:flex;flex-direction:column;gap:16px}
+header .shot{flex:1 1 420px;min-width:0}
+.shot img{width:100%;height:auto;display:block;border-radius:14px;box-shadow:0 30px 80px rgba(0,0,0,.6);border:10px solid #0c0d0f}
+.chips{display:flex;flex-wrap:wrap;gap:8px;font-size:13px}
+.chips span{padding:4px 10px;border:1px solid var(--line);border-radius:99px;color:var(--muted)}
+section{display:flex;flex-direction:column;gap:20px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+.card{padding:24px;background:var(--panel);border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;gap:10px}
+.card.on{border-color:var(--cyan)}
+.tag{font-size:12px;font-weight:700;letter-spacing:1px;color:var(--dim)}
+.tag.ok{color:var(--green)}
+.btn{display:flex;align-items:center;justify-content:center;width:100%;height:52px;border:0;border-radius:8px;background:var(--cyan);color:#05070a;font-family:B612,sans-serif;font-weight:700;font-size:16px;letter-spacing:1px;cursor:pointer}
+.btn:hover{filter:brightness(1.08)}
+.btn.off{background:transparent;border:1px solid var(--line);color:var(--dim);cursor:not-allowed}
+esp-web-install-button{display:block;margin-top:8px}
+.warn{padding:12px 14px;border-radius:8px;background:#3a2a06;color:var(--amber);font-size:14px}
+.steps{margin:0;padding:0;list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:16px}
+.steps li{padding:20px;background:var(--panel);border:1px solid var(--line);border-radius:12px}
+.steps .n{font-family:B612,sans-serif;font-size:28px;color:var(--cyan)}
+.steps p{color:var(--muted);margin-top:6px}
+.tx{display:flex;flex-wrap:wrap;gap:24px;padding:28px;background:var(--panel);border:1px solid var(--line);border-radius:16px}
+.tx .l{flex:1 1 380px;min-width:0;display:flex;flex-direction:column;gap:12px}
+.tx ol{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.flow{flex:1 1 300px;min-width:0;display:flex;flex-direction:column;gap:8px;font-family:B612,sans-serif;font-size:14px}
+.flow div{padding:12px 14px;border:1px solid var(--line);border-radius:10px}
+.flow span{color:var(--dim);padding-left:16px}
+.flow .me{border-color:var(--cyan);color:var(--cyan)}
+code{font-family:"B612 Mono",ui-monospace,monospace;background:#111821;padding:1px 6px;border-radius:4px;color:var(--cyan)}
+.gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:20px}
+figure{margin:0;display:flex;flex-direction:column;gap:8px}
+figure img{width:100%;height:auto;display:block;border-radius:8px;border:1px solid var(--line)}
+figcaption{color:var(--muted);font-size:14px}
+figcaption b{color:var(--text)}
+ul.l{margin:0;padding-left:20px;color:var(--muted);display:flex;flex-direction:column;gap:6px}
+footer{padding-top:24px;border-top:1px solid var(--line);color:var(--dim);font-size:14px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div class="txt">
+    <span class="kicker">AIRLAB · COCKPIT &amp; MAINTENANCE</span>
+    <h1>Instalar la cabina en la pantalla de 7"</h1>
+    <p class="muted" style="font-size:18px">La pantalla se conecta por WiFi a tu emisora y muestra en directo la telemetría MAVLink del avión o del dron: PFD fijo, navegación, motores, eléctrico, sensores, enlace y mantenimiento. Sin ordenador y sin cables al avión.</p>
+    <div class="chips"><span>800×480 horizontal</span><span>ELRS + MAVLink</span><span>UDP 14550</span><span>ArduPlane · ArduCopter</span><span id="ver">versión —</span></div>
+  </div>
+  <div class="shot"><img src="img/vtol_nd.png" alt="Pantalla de vuelo: PFD a la izquierda y navegación a la derecha" width="800" height="480"></div>
+</header>
+
+<section>
+  <h2>1 · Elige tu pantalla</h2>
+  <div class="grid">
+    <div class="card on">
+      <span class="tag ok">LA QUE YA TIENES</span>
+      <h3>Waveshare ESP32-S3-Touch-LCD-7</h3>
+      <p class="muted">7", 800×480, táctil. En el ordenador aparece como «USB JTAG/serial debug unit».</p>
+      <esp-web-install-button manifest="firmware/manifest.json">
+        <button slot="activate" class="btn" type="button">INSTALAR EN WAVESHARE</button>
+        <div slot="unsupported" class="warn">Este navegador no puede instalar. Abre la página en Chrome o Edge en un ordenador.</div>
+        <div slot="not-allowed" class="warn">Hace falta abrir la página con https.</div>
+      </esp-web-install-button>
+    </div>
+    <div class="card">
+      <span class="tag">PRÓXIMAMENTE</span>
+      <h3>Elecrow CrowPanel Advance 7"</h3>
+      <p class="muted">Misma resolución, otra placa. Necesita su propia versión del firmware.</p>
+      <button class="btn off" type="button" disabled>EN PREPARACIÓN</button>
+    </div>
+  </div>
+  <p class="dim">Hace falta Chrome o Edge en un ordenador. En Safari o en el móvil el botón avisa de que no se puede instalar.</p>
+</section>
+
+<section>
+  <h2>2 · Cómo se hace</h2>
+  <ol class="steps">
+    <li><div class="n">01</div><strong>Conecta la pantalla</strong><p>Con un cable USB-C de datos, al puerto marcado USB.</p></li>
+    <li><div class="n">02</div><strong>Pulsa Instalar</strong><p>Elige el puerto de tu pantalla en la ventana de Chrome y confirma.</p></li>
+    <li><div class="n">03</div><strong>Espera un minuto</strong><p>No desconectes el cable hasta que ponga que ha terminado.</p></li>
+    <li><div class="n">04</div><strong>Conéctala a la radio</strong><p>Sigue el paso 3. A partir de ahí arranca sola.</p></li>
+  </ol>
+</section>
+
+<section class="tx">
+  <div class="l">
+    <h2>3 · Conectar con la TX15</h2>
+    <p class="muted">Al encenderla por primera vez, la pantalla crea su propia red WiFi.</p>
+    <ol>
+      <li>En la TX15: <b>SYS › Tools › ExpressLRS</b>. Espera a la <b>C</b>, deja <b>Link Mode</b> en <b>MAVLink</b> y pon <b>Backpack › Telemetry › WiFi</b>.</li>
+      <li>Con el móvil, únete a la red <b style="color:var(--cyan)">AIRLAB-Pantalla</b> (si no se abre sola, entra en <code>192.168.4.1</code>).</li>
+      <li>Elige la red <b>ExpressLRS TX Backpack…</b> con la clave <code>expresslrs</code>, o el punto de acceso de tu móvil si el Backpack está en modo Home WiFi.</li>
+      <li>La pantalla escucha la telemetría en UDP 14550 y pasa a la cabina cuando llega el avión.</li>
+    </ol>
+  </div>
+  <div class="flow">
+    <div>AVIÓN · controladora ArduPilot</div><span>↓ ELRS + MAVLink</span>
+    <div>RADIO · RadioMaster TX15</div><span>↓ WiFi del Backpack · UDP 14550</span>
+    <div class="me">PANTALLA 7" · AIRLAB Cockpit</div>
+  </div>
+</section>
+
+<section>
+  <h2>Las pantallas</h2>
+  <div class="gal">
+    <figure><img src="img/select.png" alt="Selección de aeronave" loading="lazy" width="800" height="480"><figcaption><b>Selección</b> · Stallion VTOL o dron de 4 motores, automática o a mano</figcaption></figure>
+    <figure><img src="img/vtol_eng_esc.png" alt="Página de motores" loading="lazy" width="800" height="480"><figcaption><b>ENG</b> · RPM, temperatura y corriente por motor</figcaption></figure>
+    <figure><img src="img/vtol_elec.png" alt="Página eléctrica" loading="lazy" width="800" height="480"><figcaption><b>ELEC</b> · batería y distribución</figcaption></figure>
+    <figure><img src="img/vtol_nav.png" alt="Página de sensores" loading="lazy" width="800" height="480"><figcaption><b>NAV</b> · GPS, pitot, EKF y vibración</figcaption></figure>
+    <figure><img src="img/vtol_link.png" alt="Página de enlace" loading="lazy" width="800" height="480"><figcaption><b>LINK</b> · señal y mensajes MAVLink</figcaption></figure>
+    <figure><img src="img/vtol_mant.png" alt="Página de mantenimiento" loading="lazy" width="800" height="480"><figcaption><b>MANT</b> · prevuelo y libro de vuelo</figcaption></figure>
+    <figure><img src="img/quad_eng.png" alt="Motores del dron de 4 motores" loading="lazy" width="800" height="480"><figcaption><b>Dron de 4 motores</b> · modos de multirrotor y 4 indicadores</figcaption></figure>
+    <figure><img src="img/wifi.png" alt="Pantalla de conexión WiFi" loading="lazy" width="800" height="480"><figcaption><b>Primer arranque</b> · instrucciones para conectar la WiFi</figcaption></figure>
+  </div>
+</section>
+
+<section class="grid">
+  <div class="card">
+    <h2 style="font-size:22px">Si algo falla</h2>
+    <ul class="l">
+      <li>No sale el puerto: prueba otro cable USB-C; muchos solo cargan.</li>
+      <li>No arranca la instalación: mantén <b>BOOT</b>, pulsa y suelta <b>RESET</b>, suelta BOOT y vuelve a pulsar Instalar.</li>
+      <li>Sin telemetría: en la TX15, Backpack › Telemetry › WiFi, y comprueba que hay C en el script de ExpressLRS.</li>
+      <li>Cambiar de WiFi: AJUST › Red WiFi › CAMBIAR. Borrar todas las redes: mantén el dedo en la pantalla al encenderla.</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h2 style="font-size:22px">Cómo se usa</h2>
+    <ul class="l">
+      <li>Tecla <b>PFD</b> (amarilla): fija el horizonte a la izquierda o lo quita para ver la página a pantalla completa.</li>
+      <li>Teclas <b>ND · ENG · ELEC · NAV · LINK · MANT · AJUST</b>: cambian la pantalla de la derecha.</li>
+      <li>Toca el nombre de la aeronave, arriba, para elegir Stallion VTOL o dron de 4 motores.</li>
+      <li>Franja MEMO: verde OK, ámbar aviso, rojo alarma y mensajes del autopiloto.</li>
+      <li>La pantalla solo escucha: no cambia nada en el avión.</li>
+    </ul>
+  </div>
+</section>
+
+<footer>AIRLAB FPV · airlabfpv.es · Las capturas muestran datos de ejemplo.</footer>
+</div>
+<script>
+fetch('firmware/manifest.json').then(r => r.json()).then(m => { document.getElementById('ver').textContent = 'versión ' + m.version; }).catch(() => {});
+</script>
+</body>
+</html>
