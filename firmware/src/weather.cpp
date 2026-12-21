@@ -2,6 +2,7 @@
 #include <ArduinoJson.h>
 #include "telemetry.h"
 #include "map.h"
+#include "traffic.h"
 
 Weather W;
 
@@ -53,13 +54,18 @@ bool weatherParse(const char *json, size_t len) {
 static volatile bool requestNow = true;
 void weatherRequestNow() { requestNow = true; }
 
-static void fetchOnce() {
-  // Punto: el dron si tiene GPS; si no, la casa; si no, el centro del mapa (Osuna)
-  float lat, lon;
+// Punto de consulta: el dron si tiene GPS; si no, la casa; si no, el centro del mapa (Osuna)
+static bool queryPoint(float &lat, float &lon) {
   bool drone = T.fixType >= 3 && fresh(T.tPos) && !(T.lat == 0 && T.lon == 0);
   if (drone) { lat = T.lat * 1e-7f; lon = T.lon * 1e-7f; }
   else if (T.hasHome) { lat = T.homeLat * 1e-7f; lon = T.homeLon * 1e-7f; }
   else { lat = mapCenterLat(); lon = mapCenterLon(); }
+  return drone;
+}
+
+static void fetchOnce() {
+  float lat, lon;
+  bool drone = queryPoint(lat, lon);
   char url[420];
   snprintf(url, sizeof(url),
            "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f"
@@ -99,13 +105,20 @@ static void weatherTask(void *) {
       requestNow = false;
       fetchOnce();
     }
+    // Tráfico ADS-B cada 10 s (cada 30 s si el último intento falló)
+    const uint32_t tEvery = TR.error[0] ? 30000UL : 10000UL;
+    if (WiFi.status() == WL_CONNECTED && (!TR.tTry || millis() - TR.tTry > tEvery)) {
+      float lat, lon;
+      queryPoint(lat, lon);
+      trafficFetch(lat, lon);
+    }
     vTaskDelay(pdMS_TO_TICKS(1000));
   }
 }
 
 void weatherBegin() {
   // En el núcleo 0 para que la descarga (HTTPS) no frene el dibujo ni la telemetría
-  xTaskCreatePinnedToCore(weatherTask, "meteo", 12288, nullptr, 1, nullptr, 0);
+  xTaskCreatePinnedToCore(weatherTask, "meteo", 16384, nullptr, 1, nullptr, 0);
 }
 #else
 void weatherRequestNow() {}

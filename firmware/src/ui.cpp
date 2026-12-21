@@ -8,6 +8,7 @@
 #include "fonts/B612B20.h"
 #include "map.h"
 #include "weather.h"
+#include "traffic.h"
 #include "fonts/B612B26.h"
 #include "fonts/B612R11.h"
 #include "fonts/B612R13.h"
@@ -867,6 +868,32 @@ static void drawAJUST(int16_t x, int16_t y, int16_t w, int16_t h) {
 }
 
 
+
+// ------------------------------------------------------------------ tráfico ADS-B
+static bool trafficFresh() { return TR.tFetch && millis() - TR.tFetch < 60000UL; }
+// Punto de referencia: el dron con GPS, si no la casa, si no Osuna
+static void refPoint(double &lat, double &lon) {
+  if (T.fixType >= 3 && fresh(T.tPos) && !(T.lat == 0 && T.lon == 0)) { lat = T.lat * 1e-7; lon = T.lon * 1e-7; }
+  else if (T.hasHome) { lat = T.homeLat * 1e-7; lon = T.homeLon * 1e-7; }
+  else { lat = mapCenterLat(); lon = mapCenterLon(); }
+}
+static float distKm(double la1, double lo1, double la2, double lo2) {
+  const double dy = (la2 - la1) * 111.32, dx = (lo2 - lo1) * 111.32 * cos(la1 * M_PI / 180.0);
+  return (float)sqrt(dx * dx + dy * dy);
+}
+// Avión más cercano en el aire por debajo de 1500 m (los que pueden cruzarse con un dron)
+static int nearestLowTraffic(float &km) {
+  if (!trafficFresh()) return -1;
+  double la, lo; refPoint(la, lo);
+  int best = -1; km = 1e9;
+  for (uint8_t i = 0; i < TR.n; i++) {
+    const Plane &p = TR.p[i];
+    if (p.altM < 0 || p.altM > 1500) continue;
+    float d = distKm(la, lo, p.lat, p.lon);
+    if (d < km) { km = d; best = i; }
+  }
+  return best;
+}
 // ------------------------------------------------------------------ MAPA
 // Zonas de zoom que se pueden elegir (las del mapa grabado, o 12–17 si no hay mapa)
 static uint8_t mapZoomMinUi() { return mapTileCount() ? mapZoomMin() : 12; }
@@ -945,6 +972,32 @@ static void drawMAP(int16_t x, int16_t y, int16_t w, int16_t h) {
       text(hx, hy + 5, "H", &B612B13, C_CYAN, AL_CENTER);
     }
   }
+  // Tráfico ADS-B: avión cian (ámbar si va bajo) con indicativo y altitud
+  if (trafficFresh()) {
+    for (uint8_t i = 0; i < TR.n; i++) {
+      const Plane &p = TR.p[i];
+      float sx, sy;
+      toScreen((int32_t)(p.lat * 1e7), (int32_t)(p.lon * 1e7), sx, sy);
+      if (!inside(sx, sy)) continue;
+      const bool low = p.altM >= 0 && p.altM <= 1500;
+      const uint16_t pc = p.altM < 0 ? C_GREY : (low ? C_AMBER : C_CYAN);
+      float a = p.track * DEG_TO_RAD, s = sinf(a), c = cosf(a);
+      auto rp = [&](float px, float py, int16_t &ox, int16_t &oy) { ox = sx + px * c - py * s; oy = sy + px * s + py * c; };
+      int16_t x0, y0, x1, y1, x2, y2, x3, y3, x4, y4;
+      rp(0, -10, x0, y0); rp(0, 8, x1, y1); rp(-9, 1, x2, y2); rp(9, 1, x3, y3); rp(-4, 8, x4, y4);
+      thickLine(x0, y0, x1, y1, pc, 3);
+      thickLine(x2, y2, x3, y3, pc, 3);
+      int16_t x5, y5; rp(4, 8, x5, y5);
+      thickLine(x4, y4, x5, y5, pc, 2);
+      char lb[24];
+      if (p.altM < 0) snprintf(lb, sizeof(lb), "%s TIERRA", p.name);
+      else snprintf(lb, sizeof(lb), "%s %dm", p.name, (int)p.altM);
+      // Etiqueta a la derecha del avión, o a la izquierda si se saldría del mapa
+      if (sx + 22 + textW(lb, &B612R11) < x + w - 60) mapLabel(sx + 12, sy - 6, lb, &B612R11, pc);
+      else mapLabel(sx - 12, sy - 6, lb, &B612R11, pc, AL_RIGHT);
+    }
+  }
+
   // Aeronave: flecha con el rumbo (el del GPS si avanza; si no, el de la controladora)
   const int16_t ax = x + w / 2, ay = y + h / 2;
   if (gps) {
@@ -991,10 +1044,15 @@ static void drawMAP(int16_t x, int16_t y, int16_t w, int16_t h) {
     snprintf(b, sizeof(b), "%.5f  %.5f", lat, lon);
     mapLabel(x + 10, y + 20, b, &B612R11, C_GREEN);
   }
+  int16_t ly = y + 42;
   if (gps && T.hasHome) {
     snprintf(b, sizeof(b), "CASA %s", num(T.homeDist, 0, " m"));
-    mapLabel(x + 10, y + 42, b, &B612R11, C_CYAN);
+    mapLabel(x + 10, ly, b, &B612R11, C_CYAN);
+    ly += 22;
   }
+  if (trafficFresh()) snprintf(b, sizeof(b), "ADS-B: %d aviones", TR.n);
+  else snprintf(b, sizeof(b), "ADS-B: %s", TR.tTry ? (TR.error[0] ? TR.error : "buscando...") : "sin internet");
+  mapLabel(x + 10, ly, b, &B612R11, trafficFresh() ? C_CYAN : C_GREY);
 
   // Botones: zoom y capa
   const int16_t bx = x + w - 52;
@@ -1119,6 +1177,8 @@ static void drawMemo() {
   const char *msg;
   uint16_t col;
   char b[80];
+  float tkm = 0;
+  int ti = -1;
   if (!U.wifiConnected) { msg = "SIN WIFI · AJUST › Red WiFi para conectar"; col = C_RED; }
   else if (!linkAlive()) {
     if (fresh(T.tUdp)) snprintf(b, sizeof(b), "Llegan datos UDP pero no son MAVLink ni CRSF");
@@ -1130,6 +1190,10 @@ static void drawMemo() {
     msg = b;
     col = T.textSeverity <= 3 ? C_RED : (T.textSeverity == 4 ? C_AMBER : C_LIGHT);
   } else if (battPct() >= 0 && battPct() < 25) { msg = "BATERÍA BAJA"; col = C_AMBER; }
+  else if ((ti = nearestLowTraffic(tkm)) >= 0 && tkm < 5.0f) {
+    snprintf(b, sizeof(b), "TRÁFICO: %s a %.1f km · %d m", TR.p[ti].name, tkm, (int)TR.p[ti].altM);
+    msg = b; col = (tkm < 2.0f && TR.p[ti].altM < 800) ? C_RED : C_AMBER;
+  }
   else if (W.ok && millis() - W.tFetch < 30 * 60000UL && max(W.gust, W.gustMax3h) >= 30) {
     snprintf(b, sizeof(b), "RACHAS DE %.0f km/h (METEO)", max(W.gust, W.gustMax3h));
     msg = b; col = max(W.gust, W.gustMax3h) >= 40 ? C_RED : C_AMBER;
