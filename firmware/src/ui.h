@@ -3,7 +3,7 @@
 #include <Arduino.h>
 #include "telemetry.h"
 
-#define FW_VERSION "0.2.3"
+#define FW_VERSION "0.2.4"
 
 enum Page : uint8_t { PG_ND = 0, PG_ENG, PG_ELEC, PG_NAV, PG_LINK, PG_MANT, PG_AJUST, PG_COUNT };
 enum Screen : uint8_t { SC_CABINA = 0, SC_SELECT, SC_WIFI };

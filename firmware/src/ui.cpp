@@ -652,7 +652,7 @@ static void drawELEC(int16_t x, int16_t y, int16_t w, int16_t h) {
     gfx->fillRect(ox + ow / 2 - 1, y + 102, 2, 16, C_GREEN);
     box(ox, y + 118, ow, 44, C_BLACK, C_LINE, 4);
     text(ox + ow / 2, y + 136, labels[i], &B612B11, C_WHITE, AL_CENTER);
-    text(ox + ow / 2, y + 154, vals[i] > 0.1f ? num(vals[i], 1, " V") : "sin medida", &B612R11, vals[i] > 0.1f ? C_GREEN : C_GREY, AL_CENTER);
+    text(ox + ow / 2, y + 154, vals[i] > 0.1f ? num(vals[i], 1, " V") : (T.protocol == PR_CRSF ? "no lo envía BF" : "sin medida"), &B612R11, vals[i] > 0.1f ? C_GREEN : C_GREY, AL_CENTER);
   }
   box(x, y + h - 34, w, 30, C_PANEL, C_PANEL, 6);
   kv(x + 10, y + h - 14, w / 2 - 30, "Consumo", T.mahUsed >= 0 ? num(T.mahUsed, 0, " mAh") : "--");
