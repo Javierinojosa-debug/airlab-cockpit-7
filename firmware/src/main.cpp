@@ -12,7 +12,8 @@
 static WiFiManager wm;
 static Preferences prefs;
 static bool wasArmed = false;
-static uint32_t tRender = 0, tTouch = 0, tWifiCheck = 0;
+static uint32_t tPfd = 0, tSd = 0, tSlow = 0, tTouch = 0, tWifiCheck = 0;
+static bool needFull = true;
 static bool touchDown = false;
 
 static void loadSettings() {
@@ -62,7 +63,7 @@ static void onWifiUp() {
 static void startPortal() {
   U.portalActive = true;
   U.screen = SC_WIFI;
-  uiRender();
+  uiRender(R_FULL);
   wm.startConfigPortal("AIRLAB-Pantalla");   // no bloquea: se atiende con wm.process()
 }
 
@@ -95,7 +96,7 @@ void setup() {
   wm.setConnectTimeout(15);
   wm.setTitle("AIRLAB Cockpit");
   U.screen = SC_WIFI;
-  uiRender();
+  uiRender(R_FULL);
   if (wm.autoConnect("AIRLAB-Pantalla")) {
     onWifiUp();
   } else {
@@ -111,7 +112,7 @@ void loop() {
   if (now - tWifiCheck > 1000) {
     tWifiCheck = now;
     bool up = WiFi.status() == WL_CONNECTED;
-    if (up && !U.wifiConnected) onWifiUp();
+    if (up && !U.wifiConnected) { onWifiUp(); needFull = true; }
     if (!up && U.wifiConnected) { U.wifiConnected = false; Serial.println("[wifi] desconectado"); }
   }
 
@@ -137,13 +138,20 @@ void loop() {
       UiAction a = uiTap(x, y);
       if (a == ACT_SAVE_SETTINGS) saveSettings();
       if (a == ACT_START_PORTAL) startPortal();
-      tRender = 0;   // repintar ya
+      needFull = true;   // repintar todo ya
     }
     touchDown = down;
   }
 
-  if (now - tRender > 100) {   // ~10 imágenes por segundo
-    tRender = now;
-    uiRender();
+  // Redibujo por zonas para no saturar la PSRAM (si no, la imagen tiembla):
+  // PFD 10 veces/s, página de la derecha 4 veces/s, barras 2 veces/s.
+  uint8_t mask = 0;
+  if (needFull) { mask = R_FULL; needFull = false; tPfd = tSd = tSlow = now; }
+  else {
+    if (now - tPfd >= 100) { tPfd = now; mask |= R_PFD; }
+    if (now - tSd >= 250) { tSd = now; mask |= R_SD; }
+    if (now - tSlow >= 500) { tSlow = now; mask |= R_TOP | R_BOTTOM; }
+    if (U.screen != SC_CABINA) mask &= (R_TOP | R_BOTTOM);   // selección y WiFi: 2 veces/s
   }
+  if (mask) uiRender(mask);
 }

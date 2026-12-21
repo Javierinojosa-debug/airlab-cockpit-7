@@ -3,7 +3,7 @@
 #include <Arduino.h>
 #include "telemetry.h"
 
-#define FW_VERSION "0.1.0"
+#define FW_VERSION "0.1.1"
 
 enum Page : uint8_t { PG_ND = 0, PG_ENG, PG_ELEC, PG_NAV, PG_LINK, PG_MANT, PG_AJUST, PG_COUNT };
 enum Screen : uint8_t { SC_CABINA = 0, SC_SELECT, SC_WIFI };
@@ -39,5 +39,7 @@ extern UiState U;
 enum UiAction : uint8_t { ACT_NONE = 0, ACT_SAVE_SETTINGS, ACT_START_PORTAL };
 
 VehicleKind activeKind();
-void uiRender();
+// Zonas de la pantalla que se redibujan por separado
+enum : uint8_t { R_TOP = 1, R_PFD = 2, R_SD = 4, R_BOTTOM = 8, R_FULL = 0x80 };
+void uiRender(uint8_t mask);
 UiAction uiTap(int16_t x, int16_t y);

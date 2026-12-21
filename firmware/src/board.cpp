@@ -1,5 +1,6 @@
 #include "board.h"
 #include <Wire.h>
+#include <esp32s3/rom/cache.h>
 
 // ---- I2C compartido (expansor CH422G y táctil GT911) ----
 #define I2C_SDA 8
@@ -30,7 +31,7 @@ static Arduino_ESP32RGBPanel *rgbpanel = new Arduino_ESP32RGBPanel(
     14 /* B0 */, 38 /* B1 */, 18 /* B2 */, 17 /* B3 */, 10 /* B4 */,
     0 /* hsync_polarity */, 8 /* hsync_front_porch */, 4 /* hsync_pulse_width */, 8 /* hsync_back_porch */,
     0 /* vsync_polarity */, 8 /* vsync_front_porch */, 4 /* vsync_pulse_width */, 8 /* vsync_back_porch */,
-    1 /* pclk_active_neg */, 16000000 /* prefer_speed */);
+    1 /* pclk_active_neg */, 12000000 /* prefer_speed: 12 MHz, menos carga en la PSRAM */);
 
 static Arduino_RGB_Display *panel = new Arduino_RGB_Display(SCREEN_W, SCREEN_H, rgbpanel, 0 /* rotación */, true /* auto_flush */);
 
@@ -108,4 +109,21 @@ bool touchRead(int16_t &x, int16_t &y) {
     gtWriteReg(0x814E, 0);
   }
   return pressed;
+}
+
+// Copia al panel solo un rectángulo del lienzo. Copiar la pantalla entera (768 KB) en cada
+// imagen satura la PSRAM y hace temblar la imagen del panel RGB.
+void flushRect(int16_t x, int16_t y, int16_t w, int16_t h) {
+  if (x < 0) { w += x; x = 0; }
+  if (y < 0) { h += y; y = 0; }
+  if (x + w > SCREEN_W) w = SCREEN_W - x;
+  if (y + h > SCREEN_H) h = SCREEN_H - y;
+  if (w <= 0 || h <= 0) return;
+  uint16_t *src = gfx->getFramebuffer();
+  uint16_t *dst = panel->getFramebuffer();
+  if (!src || !dst) return;
+  for (int16_t r = 0; r < h; r++) {
+    memcpy(dst + (y + r) * SCREEN_W + x, src + (y + r) * SCREEN_W + x, w * 2);
+  }
+  Cache_WriteBack_Addr((uint32_t)(uintptr_t)(dst + y * SCREEN_W + x), ((h - 1) * SCREEN_W + w) * 2);
 }

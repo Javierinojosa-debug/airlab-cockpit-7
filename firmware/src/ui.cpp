@@ -48,11 +48,17 @@ enum HitId : uint8_t {
   H_SEL_VTOL = H_KEY0 + 7, H_SEL_QUAD, H_SEL_AUTO, H_SEL_ENTER,
   H_MAN0, H_MAN1, H_AJ_AIRCRAFT, H_AJ_PIN, H_AJ_CELLS, H_AJ_WIFI
 };
-struct Hit { int16_t x, y, w, h; uint8_t id; };
-static Hit hits[40];
+struct Hit { int16_t x, y, w, h; uint8_t id, region; };
+static Hit hits[48];
 static uint8_t nHits = 0;
+static uint8_t curRegion = 0;
 static void addHit(int16_t x, int16_t y, int16_t w, int16_t h, uint8_t id) {
-  if (nHits < 40) hits[nHits++] = {x, y, w, h, id};
+  if (nHits < 48) hits[nHits++] = {x, y, w, h, id, curRegion};
+}
+static void clearHits(uint8_t region) {
+  uint8_t j = 0;
+  for (uint8_t i = 0; i < nHits; i++) if (hits[i].region != region) hits[j++] = hits[i];
+  nHits = j;
 }
 
 // ------------------------------------------------------------------ texto
@@ -917,23 +923,45 @@ static void drawWifi() {
 }
 
 // ------------------------------------------------------------------ render y toques
-void uiRender() {
-  nHits = 0;
-  gfx->fillScreen(C_BG);
-  drawTopBar();
-  if (U.screen == SC_WIFI) drawWifi();
-  else if (U.screen == SC_SELECT) drawSelect();
-  else {
-    if (S.pinned) {
-      drawPFD(6, 40);
-      drawSD(372, 40, 422, 354);
-    } else {
-      drawSD(6, 40, 788, 354);
-    }
+void uiRender(uint8_t mask) {
+  if (U.screen != SC_CABINA) {
+    // Selección y WiFi: pantalla completa, a poco ritmo
+    nHits = 0;
+    gfx->fillScreen(C_BG);
+    curRegion = R_TOP; drawTopBar();
+    curRegion = R_SD;
+    if (U.screen == SC_WIFI) drawWifi(); else drawSelect();
+    flushRect(0, 0, SCREEN_W, SCREEN_H);
+    return;
+  }
+  const bool full = mask & R_FULL;
+  if (full) {
+    nHits = 0;
+    gfx->fillScreen(C_BG);
+    mask |= R_TOP | R_PFD | R_SD | R_BOTTOM;
+  }
+  if (mask & R_TOP) {
+    curRegion = R_TOP; clearHits(R_TOP);
+    drawTopBar();
+    if (!full) flushRect(0, 0, SCREEN_W, 35);
+  }
+  if ((mask & R_PFD) && S.pinned) {
+    curRegion = R_PFD; clearHits(R_PFD);
+    drawPFD(6, 40);
+    if (!full) flushRect(6, 40, 360, 354);
+  }
+  if (mask & R_SD) {
+    curRegion = R_SD; clearHits(R_SD);
+    if (S.pinned) { drawSD(372, 40, 422, 354); if (!full) flushRect(372, 40, 422, 354); }
+    else { drawSD(6, 40, 788, 354); if (!full) flushRect(6, 40, 788, 354); }
+  }
+  if (mask & R_BOTTOM) {
+    curRegion = R_BOTTOM; clearHits(R_BOTTOM);
     drawMemo();
     drawKeys();
+    if (!full) flushRect(0, 400, SCREEN_W, 80);
   }
-  gfx->flush();
+  if (full) flushRect(0, 0, SCREEN_W, SCREEN_H);
 }
 
 UiAction uiTap(int16_t x, int16_t y) {
