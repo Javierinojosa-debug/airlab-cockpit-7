@@ -1,6 +1,6 @@
 // AIRLAB Cockpit & Maintenance · pantalla de telemetría para Waveshare ESP32-S3-Touch-LCD-7
 // Escucha la telemetría MAVLink del Backpack ELRS de la TX15 (UDP 14550) y la pinta
-// como una cabina: PFD fijo + páginas ND, ENG, ELEC, NAV, LINK, MANT y AJUST.
+// como una cabina: PFD fijo + páginas ND, MAPA, METEO, ENG, ELEC, NAV, LINK, MANT y AJUST.
 #include <Arduino.h>
 #include <WiFi.h>
 #include <WiFiManager.h>
@@ -9,6 +9,7 @@
 #include "telemetry.h"
 #include "ui.h"
 #include "map.h"
+#include "weather.h"
 
 static WiFiManager wm;
 static Preferences prefs;
@@ -62,6 +63,7 @@ static void onWifiUp() {
   strncpy(U.ip, WiFi.localIP().toString().c_str(), sizeof(U.ip) - 1);
   if (U.screen == SC_WIFI) U.screen = SC_CABINA;
   telemetryBegin();
+  weatherRequestNow();
   Serial.printf("[wifi] conectado a %s · IP %s\n", U.ssid, U.ip);
 }
 
@@ -81,6 +83,7 @@ void setup() {
   if (!boardBegin()) {
     Serial.println("[placa] fallo al iniciar la pantalla");
   }
+  weatherBegin();
   if (mapBegin()) Serial.printf("[mapa] %u teselas, zoom %u-%u\n", mapTileCount(), mapZoomMin(), mapZoomMax());
   else Serial.println("[mapa] sin mapa grabado");
 

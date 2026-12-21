@@ -1,11 +1,11 @@
-// Pantallas de AIRLAB Cockpit: PFD fijo + páginas ND, MAPA, ENG, ELEC, NAV, LINK, MANT y AJUST.
+// Pantallas de AIRLAB Cockpit: PFD fijo + páginas ND, MAPA, METEO, ENG, ELEC, NAV, LINK, MANT y AJUST.
 #pragma once
 #include <Arduino.h>
 #include "telemetry.h"
 
-#define FW_VERSION "0.3.0"
+#define FW_VERSION "0.4.0"
 
-enum Page : uint8_t { PG_ND = 0, PG_MAP, PG_ENG, PG_ELEC, PG_NAV, PG_LINK, PG_MANT, PG_AJUST, PG_COUNT };
+enum Page : uint8_t { PG_ND = 0, PG_MAP, PG_METEO, PG_ENG, PG_ELEC, PG_NAV, PG_LINK, PG_MANT, PG_AJUST, PG_COUNT };
 enum Screen : uint8_t { SC_CABINA = 0, SC_SELECT, SC_WIFI };
 
 struct Settings {

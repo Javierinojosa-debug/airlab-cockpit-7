@@ -7,6 +7,7 @@
 #include "fonts/B612B16.h"
 #include "fonts/B612B20.h"
 #include "map.h"
+#include "weather.h"
 #include "fonts/B612B26.h"
 #include "fonts/B612R11.h"
 #include "fonts/B612R13.h"
@@ -1004,9 +1005,91 @@ static void drawMAP(int16_t x, int16_t y, int16_t w, int16_t h) {
   mapButton(bx - 20, y + 134, 62, 32, S.mapLayer ? "TOPO" : "ORTO", H_MAP_LAYER);
 }
 
+
+// ------------------------------------------------------------------ METEO
+static const char *cardinal(float deg) {
+  static const char *n[] = {"N", "NE", "E", "SE", "S", "SO", "O", "NO"};
+  return n[((int)roundf(deg / 45.0f) % 8 + 8) % 8];
+}
+
+static void drawMETEO(int16_t x, int16_t y, int16_t w, int16_t h) {
+  char b[64], s[64];
+  if (!W.ok) {
+    text(x + 4, y + 24, "SIN DATOS DE METEO", &B612B16, C_AMBER);
+    const char *l[] = {
+      "La pantalla necesita internet para descargar el tiempo.",
+      "1. Activa la zona WiFi del móvil (en iPhone, con",
+      "   «Maximizar compatibilidad» encendido).",
+      "2. Pon esa red como «Home WiFi» del Backpack de la TX15.",
+      "3. En la pantalla: AJUST › Red WiFi › elige la del móvil.",
+      "Así llegan a la vez la telemetría y el tiempo."};
+    for (int i = 0; i < 6; i++) text(x + 4, y + 56 + i * 20, l[i], &B612R11, C_LIGHT);
+    snprintf(b, sizeof(b), "Último intento: %s", W.tTry ? (W.error[0] ? W.error : "en curso") : "todavía no");
+    text(x + 4, y + h - 12, b, &B612R11, C_GREY);
+    return;
+  }
+  // Rosa del viento: la flecha apunta hacia donde sopla
+  const int16_t rr = min<int16_t>(58, (h - 110) / 2);
+  const int16_t rcx = x + rr + 14, rcy = y + rr + 18;
+  gfx->drawCircle(rcx, rcy, rr, C_BORDER);
+  gfx->drawCircle(rcx, rcy, rr - 1, C_BORDER);
+  for (int i = 0; i < 4; i++) {
+    const char *nm[] = {"N", "E", "S", "O"};
+    float a = i * 90 * DEG_TO_RAD;
+    text(rcx + sinf(a) * (rr + 9), rcy - cosf(a) * (rr + 9) + 5, nm[i], &B612R11, i == 0 ? C_WHITE : C_GREY, AL_CENTER);
+  }
+  {
+    float a = (W.windDir + 180) * DEG_TO_RAD, sa = sinf(a), ca = cosf(a);
+    float tx = rcx + sa * (rr - 8), ty = rcy - ca * (rr - 8), fx = rcx - sa * (rr - 8), fy = rcy + ca * (rr - 8);
+    thickLine(fx, fy, tx, ty, C_CYAN, 3);
+    float pa = a + 2.6f, pb = a - 2.6f;
+    gfx->fillTriangle(tx, ty, tx + sinf(pa) * 14, ty - cosf(pa) * 14, tx + sinf(pb) * 14, ty - cosf(pb) * 14, C_CYAN);
+  }
+  gfx->fillCircle(rcx, rcy, 24, C_BLACK);
+  snprintf(b, sizeof(b), "%.0f", W.wind);
+  text(rcx, rcy + 7, b, &B612B20, C_WHITE, AL_CENTER);
+  text(rcx, rcy + 20, "km/h", &B612R11, C_GREY, AL_CENTER);
+  int16_t ty0 = rcy + rr + 36;
+  snprintf(b, sizeof(b), "De %s · %03.0f°", cardinal(W.windDir), W.windDir);
+  text(x + 4, ty0, b, &B612B13, C_CYAN);
+  snprintf(b, sizeof(b), "%.0f km/h", W.gust);
+  kv(x + 4, ty0 + 20, 2 * rr + 20, "Rachas", b, W.gust >= 40 ? C_RED : (W.gust >= 25 ? C_AMBER : C_GREEN));
+  snprintf(b, sizeof(b), "%.0f km/h", W.wind80);
+  kv(x + 4, ty0 + 38, 2 * rr + 20, "A 80 m", b, C_WHITE);
+
+  // Tarjetas
+  const int16_t cx = x + 2 * rr + 40, cw2 = (x + w - cx - 6) / 2, chh = 62;
+  card(cx, y, cw2, chh, "TIEMPO", weatherText(W.code), C_WHITE);
+  snprintf(b, sizeof(b), "%.0f °C", W.temp); snprintf(s, sizeof(s), "Humedad %.0f %%", W.humidity);
+  card(cx + cw2 + 6, y, cw2, chh, "TEMPERATURA", b, C_WHITE, s);
+  snprintf(b, sizeof(b), "%.1f mm", W.precip); snprintf(s, sizeof(s), "Prob. 3 h: %d %%", W.precipProbMax3h);
+  card(cx, y + chh + 6, cw2, chh, "LLUVIA AHORA", b, W.precip > 0.1f ? C_AMBER : C_GREEN, s);
+  snprintf(b, sizeof(b), "%.0f km/h", W.gustMax3h);
+  card(cx + cw2 + 6, y + chh + 6, cw2, chh, "RACHA MÁX. 3 H", b, W.gustMax3h >= 40 ? C_RED : (W.gustMax3h >= 25 ? C_AMBER : C_GREEN));
+  snprintf(b, sizeof(b), "%.0f hPa", W.pressure); snprintf(s, sizeof(s), "Nubes %.0f %%", W.cloud);
+  card(cx, y + 2 * (chh + 6), cw2, chh, "PRESIÓN", b, C_WHITE, s);
+  uint32_t ago = (millis() - W.tFetch) / 60000;
+  snprintf(b, sizeof(b), ago ? "hace %lu min" : "ahora", (unsigned long)ago);
+  card(cx + cw2 + 6, y + 2 * (chh + 6), cw2, chh, "ACTUALIZADO", b, ago > 30 ? C_AMBER : C_WHITE,
+       W.atDrone ? "en el dron" : (T.hasHome ? "en casa" : "en Osuna"));
+
+  // Veredicto orientativo
+  const float g = max(W.gust, W.gustMax3h);
+  const char *v; uint16_t vc;
+  if (W.code >= 95) { v = "TORMENTA · NO VOLAR"; vc = C_RED; }
+  else if (g >= 40) { v = "VIENTO FUERTE · NO RECOMENDABLE"; vc = C_RED; }
+  else if (g >= 25) { v = "PRECAUCIÓN · RACHAS"; vc = C_AMBER; }
+  else if (W.precip > 0.1f || (W.code >= 51 && W.code <= 82)) { v = "LLUVIA · PROTEGE LA ELECTRÓNICA"; vc = C_AMBER; }
+  else { v = "BUENAS CONDICIONES"; vc = C_GREEN; }
+  const int16_t vy = y + h - 30;
+  box(x, vy, w, 28, C_PANEL, vc, 5);
+  text(x + 10, vy + 19, v, &B612B13, vc);
+  text(x + w - 10, vy + 19, "orientativo", &B612R11, C_GREY, AL_RIGHT);
+}
+
 // ------------------------------------------------------------------ pantalla de sistemas
-static const char *pageTitle[] = {"ND · NAVEGACIÓN", "MAPA · POSICIÓN", "ENG · MOTORES", "ELEC · ELÉCTRICO", "NAV · SENSORES", "LINK · ENLACE", "MANT · MANTENIMIENTO", "AJUSTES"};
-static const char *pageKey[] = {"ND", "MAPA", "ENG", "ELEC", "NAV", "LINK", "MANT", "AJUST"};
+static const char *pageTitle[] = {"ND · NAVEGACIÓN", "MAPA · POSICIÓN", "METEO · TIEMPO", "ENG · MOTORES", "ELEC · ELÉCTRICO", "NAV · SENSORES", "LINK · ENLACE", "MANT · MANTENIMIENTO", "AJUSTES"};
+static const char *pageKey[] = {"ND", "MAPA", "METEO", "ENG", "ELEC", "NAV", "LINK", "MANT", "AJUST"};
 
 static void drawSD(int16_t x, int16_t y, int16_t w, int16_t h) {
   box(x, y, w, h, C_BLACK, C_BORDER, 6);
@@ -1018,6 +1101,7 @@ static void drawSD(int16_t x, int16_t y, int16_t w, int16_t h) {
   switch (U.page) {
     case PG_ND: drawND(cx, cy, cw, ch); break;
     case PG_MAP: drawMAP(x + 1, y + 27, w - 2, h - 28); break;
+    case PG_METEO: drawMETEO(cx, cy, cw, ch); break;
     case PG_ENG: drawENG(cx, cy, cw, ch); break;
     case PG_ELEC: drawELEC(cx, cy, cw, ch); break;
     case PG_NAV: drawNAV(cx, cy, cw, ch); break;
@@ -1046,6 +1130,10 @@ static void drawMemo() {
     msg = b;
     col = T.textSeverity <= 3 ? C_RED : (T.textSeverity == 4 ? C_AMBER : C_LIGHT);
   } else if (battPct() >= 0 && battPct() < 25) { msg = "BATERÍA BAJA"; col = C_AMBER; }
+  else if (W.ok && millis() - W.tFetch < 30 * 60000UL && max(W.gust, W.gustMax3h) >= 30) {
+    snprintf(b, sizeof(b), "RACHAS DE %.0f km/h (METEO)", max(W.gust, W.gustMax3h));
+    msg = b; col = max(W.gust, W.gustMax3h) >= 40 ? C_RED : C_AMBER;
+  }
   else if (T.fixType < 3) { msg = "SIN FIX GPS 3D"; col = C_AMBER; }
   else { msg = "GPS 3D · EKF OK · ENLACE OK"; col = C_GREEN; }
   text(76, 420, msg, &B612R13, col);
