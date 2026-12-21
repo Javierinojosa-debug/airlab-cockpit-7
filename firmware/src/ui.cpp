@@ -781,8 +781,9 @@ static void drawLINK(int16_t x, int16_t y, int16_t w, int16_t h) {
   int16_t ky = y + h - 50;
   box(x, ky, w, 48, C_PANEL, C_PANEL, 6);
   char s[40];
-  snprintf(s, sizeof(s), "%s · UDP 14550", T.sourceIp[0] ? T.sourceIp : "esperando");
-  kv(x + 8, ky + 18, w - 16, "Origen", s, linkAlive() ? C_GREEN : C_AMBER);
+  if (!telemetryPortOpen()) snprintf(s, sizeof(s), "PUERTO UDP 14550 CERRADO");
+  else snprintf(s, sizeof(s), "%s · UDP 14550 · pantalla %s", T.sourceIp[0] ? T.sourceIp : "esperando", U.ip);
+  kv(x + 8, ky + 18, w - 16, "Origen", s, !telemetryPortOpen() ? C_RED : (linkAlive() ? C_GREEN : C_AMBER));
   snprintf(s, sizeof(s), "%u/s · %lu %s · %lu paquetes UDP", T.msgsPerSec, (unsigned long)T.msgsTotal, cr ? "CRSF" : "MAVLink", (unsigned long)T.udpPackets);
   kv(x + 8, ky + 38, w - 16, "Recibido", s);
 }

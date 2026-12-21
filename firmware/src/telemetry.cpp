@@ -363,7 +363,16 @@ static void sendHeartbeat() {
 }
 
 void telemetryLoop() {
-  if (!udpOpen) return;
+  static uint32_t tRetry = 0;
+  if (!udpOpen) {
+    // Si el puerto no se pudo abrir (p. ej. justo tras reconectar), reintentar cada 2 s
+    if (WiFi.status() == WL_CONNECTED && millis() - tRetry > 2000) {
+      tRetry = millis();
+      udpOpen = udp.begin(14550);
+      Serial.printf("[mavlink] reintento UDP 14550: %s\n", udpOpen ? "sí" : "error");
+    }
+    if (!udpOpen) return;
+  }
   static uint8_t buf[1500];
   static mavlink_message_t msg;
   static mavlink_status_t status;
@@ -407,5 +416,7 @@ void telemetryLoop() {
     sendHeartbeat();
   }
 }
+
+bool telemetryPortOpen() { return udpOpen; }
 
 bool linkAlive() { return fresh(T.tLastRx, 3000); }

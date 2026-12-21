@@ -109,6 +109,7 @@ static void hopToHotspot() {
 
 static void onWifiUp() {
   U.wifiConnected = true;
+  WiFi.setSleep(false);   // sin ahorro de energía: si no, se pierden paquetes de difusión
   U.portalActive = false;
   strncpy(U.ssid, WiFi.SSID().c_str(), sizeof(U.ssid) - 1);
   strncpy(U.ip, WiFi.localIP().toString().c_str(), sizeof(U.ip) - 1);

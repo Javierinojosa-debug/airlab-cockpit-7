@@ -105,6 +105,9 @@ static void weatherTask(void *) {
   static bool mdnsStarted = false;
   for (;;) {
     if (paused) { vTaskDelay(pdMS_TO_TICKS(200)); continue; }
+    // En la red del Backpack no hay internet: no intentar descargas ni mDNS ahí (solo estorban
+    // a la telemetría). Las descargas se hacen en los saltos a la zona WiFi del móvil.
+    if (WiFi.status() == WL_CONNECTED && WiFi.SSID().startsWith("ExpressLRS")) { vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
     // Buscar el Backpack por su nombre (elrs_txbp.local) mientras no llegue telemetría
     if (WiFi.status() == WL_CONNECTED && !fresh(T.tUdp, 3000) && millis() - tMdns > 8000) {
       tMdns = millis();

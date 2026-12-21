@@ -83,6 +83,7 @@ extern Telem T;
 
 void telemetryBegin();          // abre UDP 14550 (llamar cuando haya WiFi)
 void telemetryLoop();
+bool telemetryPortOpen();      // puerto UDP 14550 abierto
 #include <IPAddress.h>
 extern IPAddress backpackIp;   // IP del Backpack por mDNS (elrs_txbp.local)           // leer paquetes y enviar latido
 bool linkAlive();               // datos en los últimos 3 s
