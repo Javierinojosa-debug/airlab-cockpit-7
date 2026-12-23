@@ -12,10 +12,14 @@
 #include "fonts/B612B26.h"
 #include "fonts/B612R11.h"
 #include "fonts/B612R13.h"
+#include "fonts/B612B40.h"
+#include "fonts/B612B64.h"
+#include <time.h>
 
 Settings S;
 FlightLog FL;
 UiState U;
+Store ST;
 
 // ------------------------------------------------------------------ colores
 static constexpr uint16_t rgb(uint8_t r, uint8_t g, uint8_t b) {
@@ -50,14 +54,16 @@ enum HitId : uint8_t {
   H_NONE = 0, H_AIRCRAFT, H_PIN, H_KEY0,  // H_KEY0..H_KEY0+PG_COUNT-1 = páginas
   H_SEL_VTOL = H_KEY0 + PG_COUNT, H_SEL_QUAD, H_SEL_AUTO, H_SEL_ENTER,
   H_MAN0, H_MAN1, H_AJ_AIRCRAFT, H_AJ_PIN, H_AJ_CELLS, H_AJ_WIFI,
-  H_MAP_ZIN, H_MAP_ZOUT, H_MAP_LAYER, H_METEO_HOP
+  H_MAP_ZIN, H_MAP_ZOUT, H_MAP_LAYER, H_METEO_HOP,
+  H_MENU, H_MENU_CLOSE, H_TILE0, H_RACE_LAP = H_TILE0 + 16, H_RACE_RESET, H_MAINT0, H_HANG0 = H_MAINT0 + 4,
+  H_AJ_PACK = H_HANG0 + 2
 };
 struct Hit { int16_t x, y, w, h; uint8_t id, region; };
-static Hit hits[48];
+static Hit hits[64];
 static uint8_t nHits = 0;
 static uint8_t curRegion = 0;
 static void addHit(int16_t x, int16_t y, int16_t w, int16_t h, uint8_t id) {
-  if (nHits < 48) hits[nHits++] = {x, y, w, h, id, curRegion};
+  if (nHits < 64) hits[nHits++] = {x, y, w, h, id, curRegion};
 }
 static void clearHits(uint8_t region) {
   uint8_t j = 0;
@@ -201,16 +207,18 @@ static uint8_t cellCount() {
 static float cellV() { return T.voltage / cellCount(); }
 // Carga estimada por la tensión de cada celda (curva LiPo en reposo). Betaflight manda un % que
 // solo cuenta los mAh gastados desde que se encendió, así que no sirve para saber la carga real.
-static int battPct() {
-  if (T.voltage < 2.5f || !fresh(T.tSys, 5000)) return -1;
+static int pctFromCell(float c) {
   static const float v[] = {3.27f, 3.61f, 3.69f, 3.71f, 3.73f, 3.75f, 3.77f, 3.79f, 3.80f, 3.82f, 3.84f,
                             3.85f, 3.87f, 3.91f, 3.95f, 3.98f, 4.02f, 4.08f, 4.11f, 4.15f, 4.20f};
-  float c = cellV();
   if (c <= v[0]) return 0;
   for (int i = 1; i < 21; i++) {
     if (c <= v[i]) return (int)roundf(5 * (i - 1) + 5 * (c - v[i - 1]) / (v[i] - v[i - 1]));
   }
   return 100;
+}
+static int battPct() {
+  if (T.voltage < 2.5f || !fresh(T.tSys, 5000)) return -1;
+  return pctFromCell(cellV());
 }
 
 VehicleKind activeKind() {
@@ -248,9 +256,16 @@ static void drawTopBar() {
     text(x + 7, 22, arm, &B612B11, T.armed ? C_RED : C_GREEN);
   }
 
+  // Botón MÁS (menú de pantallas extra)
+  const bool mOn = U.menuOpen || U.xpage != XP_NONE;
+  box(SCREEN_W - 74, 4, 68, 26, mOn ? C_CYAN : C_KEY, mOn ? C_CYAN : C_LINE, 5);
+  for (int i = 0; i < 3; i++) gfx->fillRect(SCREEN_W - 64, 10 + i * 6, 16, 3, mOn ? C_BG : C_WHITE);
+  text(SCREEN_W - 42, 22, "MÁS", &B612B11, mOn ? C_BG : C_WHITE);
+  addHit(SCREEN_W - 84, 0, 84, 34, H_MENU);
+
   // Derecha: enlace, GPS, batería
   char b[40];
-  int16_t rx = SCREEN_W - 12;
+  int16_t rx = SCREEN_W - 86;
   if (fresh(T.tSys, 5000)) {
     snprintf(b, sizeof(b), "%s", num(T.voltage, 1, " V"));
     float perCell = cellV();
@@ -865,6 +880,8 @@ static void drawAJUST(int16_t x, int16_t y, int16_t w, int16_t h) {
   ajRow(x, y + 168, w, "Conectado a", U.wifiConnected ? U.ssid : "--", U.wifiConnected ? C_GREEN : C_AMBER, 0);
   snprintf(b, sizeof(b), "%s", U.ip[0] ? U.ip : "--");
   ajRow(x, y + 210, w, "IP de la pantalla · UDP 14550", b, C_LIGHT, 0);
+  snprintf(b, sizeof(b), "%u mAh", S.packMah);
+  ajRow(x, y + 252, w, "Capacidad de la batería", b, 0, H_AJ_PACK);
   text(x + 4, y + h - 6, "AIRLAB Cockpit " FW_VERSION " · Waveshare ESP32-S3 7\"", &B612R11, C_GREY);
 }
 
@@ -1155,17 +1172,28 @@ static void drawMETEO(int16_t x, int16_t y, int16_t w, int16_t h) {
   text(x + w - 10, vy + 19, "orientativo", &B612R11, C_GREY, AL_RIGHT);
 }
 
+#include "ui_extra.inc"
+
 // ------------------------------------------------------------------ pantalla de sistemas
 static const char *pageTitle[] = {"ND · NAVEGACIÓN", "MAPA · POSICIÓN", "METEO · TIEMPO", "ENG · MOTORES", "ELEC · ELÉCTRICO", "NAV · SENSORES", "LINK · ENLACE", "MANT · MANTENIMIENTO", "AJUSTES"};
 static const char *pageKey[] = {"ND", "MAPA", "METEO", "ENG", "ELEC", "NAV", "LINK", "MANT", "AJUST"};
 
 static void drawSD(int16_t x, int16_t y, int16_t w, int16_t h) {
+  if (U.menuOpen) { drawMenu(x, y, w, h); return; }
+  if (U.xpage == XP_RESCUE || U.xpage == XP_OBS) {
+    box(x, y, w, h, C_BLACK, C_BORDER, 6);
+    if (U.xpage == XP_RESCUE) drawRESCUE(x, y, w, h); else drawOBS(x, y, w, h);
+    return;
+  }
+  const char *title = U.xpage ? xTitle(U.xpage) : pageTitle[U.page];
   box(x, y, w, h, C_BLACK, C_BORDER, 6);
-  text(x + 10, y + 18, pageTitle[U.page], &B612B13, C_CYAN);
-  int16_t tw = textW(pageTitle[U.page], &B612B13);
+  text(x + 10, y + 18, title, &B612B13, C_CYAN);
+  int16_t tw = textW(title, &B612B13);
   gfx->drawFastHLine(x + 10, y + 21, tw, C_CYAN);
   gfx->drawFastHLine(x + 1, y + 26, w - 2, C_BORDER);
   int16_t cx = x + 8, cy = y + 34, cw = w - 16, ch = h - 42;
+  if (U.xpage == XP_RACE) { drawRACE(cx, cy, cw, ch); return; }
+  if (U.xpage) { drawX(cx, cy, cw, ch); return; }
   switch (U.page) {
     case PG_ND: drawND(cx, cy, cw, ch); break;
     case PG_MAP: drawMAP(x + 1, y + 27, w - 2, h - 28); break;
@@ -1200,7 +1228,7 @@ static void drawMemo() {
     snprintf(b, sizeof(b), "%s", T.text);
     msg = b;
     col = T.textSeverity <= 3 ? C_RED : (T.textSeverity == 4 ? C_AMBER : C_LIGHT);
-  } else if (battPct() >= 0 && battPct() < 25) { msg = "BATERÍA BAJA"; col = C_AMBER; }
+  } else if (battPctSmart() >= 0 && battPctSmart() < 25) { msg = "BATERÍA BAJA"; col = C_AMBER; }
   else if (trafficAgeMin() < 3 && (ti = nearestLowTraffic(tkm)) >= 0 && tkm < 5.0f) {
     snprintf(b, sizeof(b), "TRÁFICO: %s a %.1f km · %d m", TR.p[ti].name, tkm, (int)TR.p[ti].altM);
     msg = b; col = (tkm < 2.0f && TR.p[ti].altM < 800) ? C_RED : C_AMBER;
@@ -1225,7 +1253,7 @@ static void drawKeys() {
       text(kx + kw / 2, ky + 29, "PFD", &B612B13, S.pinned ? C_BG : C_YELLOW, AL_CENTER);
       addHit(i * step, 430, step, 50, H_PIN);
     } else {
-      bool on = U.page == i - 1;
+      bool on = !U.menuOpen && U.xpage == XP_NONE && U.page == i - 1;
       box(kx, ky, kw, kh, on ? C_CYAN : C_KEY, on ? C_CYAN : rgb(0x2a, 0x35, 0x42), 4);
       text(kx + kw / 2, ky + 29, pageKey[i - 1], &B612B13, on ? C_BG : C_LIGHT, AL_CENTER);
       addHit(i * step, 430, step, 50, H_KEY0 + i - 1);
@@ -1303,6 +1331,7 @@ static void drawWifi() {
 // ------------------------------------------------------------------ render y toques
 void uiRender(uint8_t mask) {
   trailUpdate();
+  statsUpdate();
   if (U.screen != SC_CABINA) {
     // Selección y WiFi: pantalla completa, a poco ritmo
     nHits = 0;
@@ -1324,14 +1353,15 @@ void uiRender(uint8_t mask) {
     drawTopBar();
     if (!full) flushRect(0, 0, SCREEN_W, 35);
   }
-  if ((mask & R_PFD) && S.pinned) {
+  const bool pin = S.pinned && !U.menuOpen && !xFull();
+  if ((mask & R_PFD) && pin) {
     curRegion = R_PFD; clearHits(R_PFD);
     drawPFD(6, 40);
     if (!full) flushRect(6, 40, 360, 354);
   }
   if (mask & R_SD) {
     curRegion = R_SD; clearHits(R_SD);
-    if (S.pinned) { drawSD(372, 40, 422, 354); if (!full) flushRect(372, 40, 422, 354); }
+    if (pin) { drawSD(372, 40, 422, 354); if (!full) flushRect(372, 40, 422, 354); }
     else { drawSD(6, 40, 788, 354); if (!full) flushRect(6, 40, 788, 354); }
   }
   if (mask & R_BOTTOM) {
@@ -1352,7 +1382,16 @@ UiAction uiTap(int16_t x, int16_t y) {
   if (id == H_NONE) return ACT_NONE;
   if (id == H_AIRCRAFT) { U.screen = (U.screen == SC_SELECT) ? SC_CABINA : SC_SELECT; return ACT_NONE; }
   if (id == H_PIN) { S.pinned = !S.pinned; return ACT_SAVE_SETTINGS; }
-  if (id >= H_KEY0 && id < H_KEY0 + PG_COUNT) { U.page = (Page)(id - H_KEY0); return ACT_NONE; }
+  if (id >= H_KEY0 && id < H_KEY0 + PG_COUNT) { U.page = (Page)(id - H_KEY0); U.xpage = XP_NONE; U.menuOpen = false; return ACT_NONE; }
+  if (id == H_MENU) { U.menuOpen = !U.menuOpen; return ACT_NONE; }
+  if (id == H_MENU_CLOSE) { U.menuOpen = false; return ACT_NONE; }
+  if (id >= H_TILE0 && id < H_TILE0 + 16) { U.xpage = (XPage)tileMap[id - H_TILE0]; U.menuOpen = false; return ACT_NONE; }
+  if (id >= H_MAINT0 && id < H_MAINT0 + 4) {
+    const uint8_t k = kindIdx(), i = id - H_MAINT0;
+    ST.maintF[k][i] = ST.acFlights[k]; ST.maintS[k][i] = ST.acSec[k]; U.storeDirty = true;
+    return ACT_NONE;
+  }
+  if (id == H_HANG0 || id == H_HANG0 + 1) { S.acOverride = id == H_HANG0 ? 1 : 2; return ACT_SAVE_SETTINGS; }
   switch (id) {
     case H_SEL_VTOL: S.acOverride = 1; return ACT_SAVE_SETTINGS;
     case H_SEL_QUAD: S.acOverride = 2; return ACT_SAVE_SETTINGS;
@@ -1368,6 +1407,14 @@ UiAction uiTap(int16_t x, int16_t y) {
     case H_MAP_ZOUT: if (S.mapZoom > mapZoomMinUi()) S.mapZoom--; return ACT_SAVE_SETTINGS;
     case H_MAP_LAYER: S.mapLayer = S.mapLayer ? 0 : 1; return ACT_SAVE_SETTINGS;
     case H_METEO_HOP: return ACT_HOP_NOW;
+    case H_RACE_LAP: raceLap(); return ACT_NONE;
+    case H_RACE_RESET: raceReset(); if (!U.armedSince) RC.running = false; return ACT_NONE;
+    case H_AJ_PACK: {
+      static const uint16_t packs[] = {650, 850, 1300, 1500, 1800, 2200, 3000, 4000, 5000, 6000};
+      uint8_t i = 0; while (i < 10 && packs[i] != S.packMah) i++;
+      S.packMah = packs[(i + 1) % 10];
+      return ACT_SAVE_SETTINGS;
+    }
     default: return ACT_NONE;
   }
 }

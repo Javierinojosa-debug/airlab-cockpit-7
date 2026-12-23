@@ -1,6 +1,7 @@
 // AIRLAB Cockpit & Maintenance · pantalla de telemetría para Waveshare ESP32-S3-Touch-LCD-7
 // Escucha la telemetría MAVLink del Backpack ELRS de la TX15 (UDP 14550) y la pinta
-// como una cabina: PFD fijo + páginas ND, MAPA, METEO, ENG, ELEC, NAV, LINK, MANT y AJUST.
+// como una cabina: PFD fijo + páginas ND, MAPA, METEO, ENG, ELEC, NAV, LINK, MANT y AJUST,
+// y 14 pantallas más en el menú MÁS (radar, rescate, batería, cuaderno...).
 #include <Arduino.h>
 #include <WiFi.h>
 #include <WiFiManager.h>
@@ -10,6 +11,7 @@
 #include "ui.h"
 #include "map.h"
 #include "weather.h"
+#include <time.h>
 
 static WiFiManager wm;
 // Campos extra en la página de configuración: zona WiFi del móvil para meteo y ADS-B
@@ -34,6 +36,13 @@ static void loadSettings() {
   FL.last[0] = prefs.getULong("f0", 0);
   FL.last[1] = prefs.getULong("f1", 0);
   FL.last[2] = prefs.getULong("f2", 0);
+  S.packMah = prefs.getUShort("pack", 1500);
+  // Registro de vuelos, cobertura, mantenimiento y última posición (pantallas del menú MÁS)
+  if (prefs.getBytesLength("store") == sizeof(Store)) {
+    Store tmp;
+    prefs.getBytes("store", &tmp, sizeof(Store));
+    if (tmp.ver == 2) ST = tmp;
+  }
   prefs.end();
 }
 
@@ -46,6 +55,7 @@ static void saveSettings() {
   prefs.putUChar("ml", S.mapLayer);
   prefs.putString("hs_ssid", S.hsSsid);
   prefs.putString("hs_pass", S.hsPass);
+  prefs.putUShort("pack", S.packMah);
   prefs.end();
 }
 
@@ -61,6 +71,20 @@ static void saveFlight(uint32_t sec) {
   prefs.putULong("f1", FL.last[1]);
   prefs.putULong("f2", FL.last[2]);
   prefs.end();
+}
+
+static void saveStore() {
+  prefs.begin("airlab", false);
+  prefs.putBytes("store", &ST, sizeof(Store));
+  prefs.end();
+  U.storeDirty = false;
+}
+
+// Hora por internet (para fechar los vuelos). Sin internet, el reloj sigue hasta apagar.
+static void syncTime(uint32_t waitMs) {
+  configTzTime("CET-1CEST,M3.5.0,M10.5.0/3", "pool.ntp.org", "time.google.com");
+  uint32_t t0 = millis();
+  while (time(nullptr) < 1700000000 && millis() - t0 < waitMs) delay(100);
 }
 
 static void saveSettings();
@@ -91,6 +115,7 @@ static void hopToHotspot() {
   uint32_t t0 = millis();
   while (WiFi.status() != WL_CONNECTED && millis() - t0 < 12000) delay(100);
   if (WiFi.status() == WL_CONNECTED) {
+    syncTime(3000);
     bool ok = downloadNow();
     strlcpy(U.hopResult, ok ? "bien" : "sin internet en la zona WiFi", sizeof(U.hopResult));
   } else {
@@ -116,6 +141,7 @@ static void onWifiUp() {
   if (U.screen == SC_WIFI) U.screen = SC_CABINA;
   telemetryBegin();
   weatherRequestNow();
+  if (!WiFi.SSID().startsWith("ExpressLRS")) syncTime(0);   // red con internet: la hora llega sola
   Serial.printf("[wifi] conectado a %s · IP %s\n", U.ssid, U.ip);
 }
 
@@ -212,6 +238,10 @@ void loop() {
     hopToHotspot();
     needFull = true;
   }
+
+  // Guardar registro de vuelos y demás (como mucho cada 2 s)
+  static uint32_t tStore = 0;
+  if (U.storeDirty && now - tStore > 2000) { tStore = now; saveStore(); }
 
   // Táctil: una acción por toque
   if (now - tTouch > 30) {
